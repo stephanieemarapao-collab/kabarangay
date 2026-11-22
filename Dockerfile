@@ -3,7 +3,17 @@
 # Run:    docker run -p 8080:8080 -e DATABASE_URL=... kabarangay
 
 # ---- 1. Build the website and compile the API -------------------------------
-FROM ghcr.io/cirruslabs/flutter:3.47.2 AS build
+FROM debian:bookworm-slim AS build
+# Same Flutter version as development, straight from the official repository.
+ARG FLUTTER_VERSION=3.47.2
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git curl unzip xz-utils ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch ${FLUTTER_VERSION} https://github.com/flutter/flutter.git /flutter
+ENV PATH="/flutter/bin:/flutter/bin/cache/dart-sdk/bin:${PATH}"
+RUN git config --global --add safe.directory /flutter \
+    && flutter config --no-analytics --enable-web \
+    && flutter precache --web
 WORKDIR /src
 COPY . .
 RUN flutter pub get
