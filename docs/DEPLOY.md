@@ -28,11 +28,20 @@ The project folder is not a git repository yet.
 ## 2. Create the service on Render
 1. Render → **New → Blueprint** → connect GitHub → choose the repository. Render reads `render.yaml`.
 2. When asked for **DATABASE_URL**, paste the Neon connection string for the **real** database (`…/neondb?sslmode=require…`), **not** `kabarangay_test`.
-3. Click **Apply**. Render builds the `Dockerfile`: it builds the website, compiles the API, applies database migrations, and starts.
+3. Click **Apply**. Render builds the `Dockerfile`: it compiles the API (about 2 minutes), adds the website from `hosting/web`, applies database migrations, and starts.
 4. When it shows **Live**, open `https://<name>.onrender.com/health`. You should see `"database":"ok"`. Then open `https://<name>.onrender.com`: that is the website, for iPhones too.
 5. If the address is not `kabarangay.onrender.com`, change `ALLOWED_ORIGINS` in Render → Environment to your address.
 
 Every `git push` to `main` redeploys automatically.
+
+**When you change the app's screens**, rebuild the website on your PC first; Render's free build machine does not have enough memory to build Flutter, so the built website is kept in `hosting/web`:
+```powershell
+.\prepare-deploy.cmd
+git add hosting
+git commit -m "Update website"
+git push
+```
+Changes only to the server (`backend`) need just commit and push.
 
 ### Free plan limits (be aware during the trial)
 - The service **sleeps after 15 minutes** without visitors. The next visit takes about **1 minute** to wake it. A paid instance ($7/month) stays awake.
