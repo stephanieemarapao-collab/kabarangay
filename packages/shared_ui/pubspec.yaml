@@ -1,0 +1,14 @@
+name: shared_ui
+description: KaBarangay design system (theme, badges, cards) shared by the resident app and admin web.
+publish_to: none
+version: 0.1.0
+resolution: workspace
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.40.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_models:
+    path: ../shared_models
+flutter:

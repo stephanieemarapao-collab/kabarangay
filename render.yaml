@@ -1,0 +1,19 @@
+# Render Blueprint: New > Blueprint > pick this repository.
+# One web service runs the API and the website at the same address.
+services:
+  - type: web
+    name: kabarangay
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free            # free: sleeps after 15 min idle; photos are lost on restart (see docs/DEPLOY.md)
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL       # paste the Neon connection string (the real database, not kabarangay_test)
+        sync: false
+      - key: ALLOWED_ORIGINS    # only needed if the website is hosted somewhere else
+        value: https://kabarangay.onrender.com
+      - key: SMS_MODE
+        value: simulated
+      - key: SMS_WEBHOOK_TOKEN
+        generateValue: true

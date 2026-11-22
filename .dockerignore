@@ -1,0 +1,12 @@
+**/.dart_tool
+**/build
+**/.env
+**/uploads
+**/.idea
+**/.vscode
+.git
+apps/kabarangay/android/.gradle
+apps/kabarangay/android/key.properties
+**/*.jks
+**/*.keystore
+**/firebase-service-account*.json

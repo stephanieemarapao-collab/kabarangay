@@ -1,0 +1,23 @@
+name: kabarangay_backend
+description: KaBarangay REST API (Dart + Shelf + PostgreSQL).
+publish_to: none
+version: 0.1.0
+resolution: workspace
+environment:
+  sdk: ^3.13.0
+dependencies:
+  bcrypt: ^1.2.0
+  crypto: ^3.0.8
+  dotenv: ^4.2.0
+  googleapis_auth: ^2.3.7
+  http: ^1.6.0
+  logging: ^1.3.0
+  postgres: ^3.6.0
+  shared_models:
+    path: ../packages/shared_models
+  shelf: ^1.4.3
+  shelf_router: ^1.1.5
+  shelf_static: ^1.2.0
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.31.1

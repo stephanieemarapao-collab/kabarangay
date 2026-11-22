@@ -1,0 +1,19 @@
+# Secrets: never commit
+.env
+**/.env
+!**/.env.example
+**/key.properties
+**/*.jks
+**/*.keystore
+**/firebase-service-account*.json
+**/google-services.json
+
+# Build output and tools
+build/
+**/build/
+.dart_tool/
+**/.dart_tool/
+**/uploads/
+.idea/
+.vscode/
+*.iml

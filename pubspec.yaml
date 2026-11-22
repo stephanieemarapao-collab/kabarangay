@@ -1,0 +1,9 @@
+name: kabarangay_workspace
+publish_to: none
+environment:
+  sdk: ^3.13.0
+workspace:
+  - apps/kabarangay
+  - packages/shared_models
+  - packages/shared_ui
+  - backend
