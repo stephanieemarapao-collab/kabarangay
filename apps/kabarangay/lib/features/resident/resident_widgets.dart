@@ -73,30 +73,66 @@ class StepTracker extends StatelessWidget {
           color: KbColors.textMuted,
           icon: Icons.info_outline);
     }
-    return Row(children: [
-      for (var i = 0; i < steps.length; i++) ...[
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (var i = 0; i < steps.length; i++)
         Expanded(
           child: Column(children: [
-            CircleAvatar(
-              radius: 16,
-              backgroundColor: i <= current ? KbColors.teal600 : KbColors.border,
-              child: i < current
-                  ? const Icon(Icons.check, size: 18, color: Colors.white)
-                  : Text('${i + 1}',
-                      style: TextStyle(
-                          color: i <= current ? Colors.white : KbColors.textMuted,
-                          fontWeight: FontWeight.w700)),
+            SizedBox(
+              height: 34,
+              child: Stack(alignment: Alignment.center, children: [
+                // Connector line to the neighbours, filled up to the current step.
+                Row(children: [
+                  Expanded(
+                    child: Container(
+                        height: 3,
+                        color: i == 0
+                            ? Colors.transparent
+                            : (i <= current ? KbColors.teal600 : KbColors.border)),
+                  ),
+                  const SizedBox(width: 30),
+                  Expanded(
+                    child: Container(
+                        height: 3,
+                        color: i == steps.length - 1
+                            ? Colors.transparent
+                            : (i < current ? KbColors.teal600 : KbColors.border)),
+                  ),
+                ]),
+                AnimatedContainer(
+                  duration: KbMotion.normal,
+                  width: i == current ? 34 : 28,
+                  height: i == current ? 34 : 28,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: i <= current ? KbColors.teal600 : Colors.white,
+                    border: Border.all(
+                        color: i <= current ? KbColors.teal600 : KbColors.borderStrong, width: 2),
+                    boxShadow: i == current
+                        ? [BoxShadow(color: KbColors.teal600.withValues(alpha: 0.35), blurRadius: 10)]
+                        : null,
+                  ),
+                  child: Center(
+                    child: i < current
+                        ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                        : Text('${i + 1}',
+                            style: TextStyle(
+                                fontSize: 12.5,
+                                color: i <= current ? Colors.white : KbColors.textMuted,
+                                fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ]),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(steps[i],
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: i == current ? FontWeight.w700 : FontWeight.w500,
+                    fontSize: 11.5,
+                    height: 1.25,
+                    fontWeight: i == current ? FontWeight.w800 : FontWeight.w500,
                     color: i <= current ? KbColors.text : KbColors.textMuted)),
           ]),
         ),
-      ],
     ]);
   }
 }
@@ -140,12 +176,23 @@ class TapCard extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => Card(
-        color: color,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(KbSpace.md), child: child),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(KbSpace.radius),
+            border: Border.all(color: KbColors.border),
+            boxShadow: KbShadows.card,
+          ),
+          child: Material(
+            color: color ?? KbColors.card,
+            borderRadius: BorderRadius.circular(KbSpace.radius),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(padding: const EdgeInsets.all(14), child: child),
+            ),
+          ),
         ),
       );
 }

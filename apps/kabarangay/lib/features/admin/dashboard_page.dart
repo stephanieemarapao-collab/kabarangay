@@ -6,6 +6,7 @@ import 'package:shared_ui/shared_ui.dart';
 
 import '../../core/api_client.dart';
 import '../../core/format.dart';
+import '../../core/session.dart';
 import '../../core/widgets.dart';
 import 'admin_shell.dart';
 import 'labels.dart';
@@ -23,12 +24,16 @@ class DashboardPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final api = ref.read(apiClientProvider);
+    final user = ref.watch(sessionProvider).user;
     return AdminPage(children: [
       const AdminPageHeader(
           title: 'Dashboard',
-          subtitle: 'Manage concerns, document requests and announcements.'),
+          subtitle: 'Concerns, document requests and announcements at a glance.'),
+      _WelcomeBanner(name: user?.fullName.split(' ').first ?? '', role: user?.role.label ?? ''),
+      const SizedBox(height: KbSpace.lg),
       Loader<(Map<String, dynamic>, List<dynamic>)>(
         load: () => _load(api),
+        skeleton: const _KpiSkeleton(),
         builder: (context, data, reload) {
           final (stats, logs) = data;
           final t = stats['totals'] as Map<String, dynamic>;
@@ -45,13 +50,12 @@ class DashboardPage extends ConsumerWidget {
             ]),
             const SizedBox(height: KbSpace.lg),
             _TwoColumn(
-              left: const _QuickActionCard(),
-              right: _TodayCard(t: t),
-            ),
-            const SizedBox(height: KbSpace.lg),
-            _TwoColumn(
               left: _RecentConcerns(items: stats['recentConcerns'] as List),
-              right: _RecentActivity(items: logs),
+              right: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _TodayCard(t: t),
+                const SizedBox(height: KbSpace.lg),
+                _RecentActivity(items: logs),
+              ]),
             ),
             const SizedBox(height: KbSpace.lg),
             _TwoColumn(
@@ -66,8 +70,8 @@ class DashboardPage extends ConsumerWidget {
               alignment: Alignment.centerRight,
               child: TextButton.icon(
                   onPressed: reload,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Refresh')),
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Refresh data')),
             ),
           ]);
         },
@@ -90,7 +94,7 @@ class _KpiGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
-        final cols = c.maxWidth >= 1100 ? 3 : (c.maxWidth >= 640 ? 2 : 1);
+        final cols = c.maxWidth >= 980 ? 3 : (c.maxWidth >= 600 ? 2 : 1);
         final w = (c.maxWidth - (cols - 1) * KbSpace.md) / cols;
         return Wrap(
           spacing: KbSpace.md,
@@ -99,36 +103,186 @@ class _KpiGrid extends StatelessWidget {
             for (final k in cards)
               SizedBox(
                 width: w,
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(KbSpace.lg),
-                    child: Row(children: [
-                      Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: k.color.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(KbSpace.radiusSm),
-                        ),
-                        child: Icon(k.icon, color: k.color, size: 28),
-                      ),
-                      const SizedBox(width: KbSpace.md),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(k.label, style: const TextStyle(color: KbColors.textMuted)),
-                          const SizedBox(height: 4),
-                          Text(k.value,
-                              style: const TextStyle(
-                                  fontSize: 28, fontWeight: FontWeight.w800)),
-                        ]),
-                      ),
-                    ]),
+                child: Container(
+                  height: 112,
+                  decoration: BoxDecoration(
+                    color: KbColors.card,
+                    borderRadius: BorderRadius.circular(KbSpace.radius),
+                    border: Border.all(color: KbColors.border),
+                    boxShadow: KbShadows.card,
                   ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Row(children: [
+                    Container(width: 4, color: k.color),
+                    const SizedBox(width: 20),
+                    KbIconTile(k.icon, color: k.color, size: 52),
+                    const SizedBox(width: KbSpace.md),
+                    Expanded(
+                      child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TweenAnimationBuilder<double>(
+                              tween: Tween(begin: 0, end: double.tryParse(k.value) ?? 0),
+                              duration: const Duration(milliseconds: 700),
+                              curve: KbMotion.curve,
+                              builder: (_, v, _) => Text(
+                                  double.tryParse(k.value) == null ? k.value : '${v.round()}',
+                                  style: const TextStyle(
+                                      fontSize: 30, height: 1.1, fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.5)),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(k.label,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: KbColors.textMuted, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                          ]),
+                    ),
+                    const SizedBox(width: KbSpace.md),
+                  ]),
                 ),
               ),
           ],
         );
       });
+}
+
+class _KpiSkeleton extends StatelessWidget {
+  const _KpiSkeleton();
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        final cols = c.maxWidth >= 980 ? 3 : (c.maxWidth >= 600 ? 2 : 1);
+        final w = (c.maxWidth - (cols - 1) * KbSpace.md) / cols;
+        return Wrap(spacing: KbSpace.md, runSpacing: KbSpace.md, children: [
+          for (var i = 0; i < 6; i++)
+            Container(
+              width: w,
+              height: 112,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: KbColors.card,
+                borderRadius: BorderRadius.circular(KbSpace.radius),
+                border: Border.all(color: KbColors.border),
+              ),
+              child: const Row(children: [
+                KbSkeleton(width: 52, height: 52, radius: 14),
+                SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        KbSkeleton(width: 56, height: 24),
+                        SizedBox(height: 10),
+                        KbSkeleton(width: 140, height: 12),
+                      ]),
+                ),
+              ]),
+            ),
+        ]);
+      });
+}
+
+/// Greeting, today's date and the most used actions.
+class _WelcomeBanner extends StatelessWidget {
+  const _WelcomeBanner({required this.name, required this.role});
+  final String name;
+  final String role;
+
+  static const _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  static const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+    'August', 'September', 'October', 'November', 'December'];
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final hour = now.hour;
+    final greeting = hour < 12 ? 'Maayong buntag' : (hour < 18 ? 'Maayong hapon' : 'Maayong gabii');
+    return Container(
+      decoration: BoxDecoration(
+        gradient: KbColors.heroGradient,
+        borderRadius: BorderRadius.circular(KbSpace.radiusLg),
+        boxShadow: KbShadows.raised,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(children: [
+        Positioned(
+          right: -60,
+          top: -80,
+          child: Container(
+            width: 260,
+            height: 260,
+            decoration: BoxDecoration(
+                shape: BoxShape.circle, color: KbColors.teal500.withValues(alpha: 0.10)),
+          ),
+        ),
+        Positioned(
+          right: 120,
+          bottom: -110,
+          child: Container(
+            width: 200,
+            height: 200,
+            decoration: BoxDecoration(
+                shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.04)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(28),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: KbSpace.lg,
+            spacing: KbSpace.lg,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${_days[now.weekday - 1]}, ${_months[now.month - 1]} ${now.day}, ${now.year}'
+                          .toUpperCase(),
+                      style: const TextStyle(
+                          color: KbColors.teal500, fontSize: 12, letterSpacing: 1.2,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  Text('$greeting, $name!',
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4)),
+                  const SizedBox(height: 6),
+                  Text(
+                      'Signed in as $role. Review new concerns, prepare requested documents, '
+                      'and keep residents informed.',
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 15, height: 1.5)),
+                ]),
+              ),
+              Wrap(spacing: 10, runSpacing: 10, children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: KbColors.navy900,
+                      minimumSize: const Size(0, 46)),
+                  onPressed: () => context.go('/admin/announcements/new'),
+                  icon: const Icon(Icons.add_comment_outlined, size: 20),
+                  label: const Text('New Announcement'),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
+                      minimumSize: const Size(0, 46)),
+                  onPressed: () => context.go('/admin/concerns'),
+                  icon: const Icon(Icons.report_outlined, size: 20),
+                  label: const Text('Review Concerns'),
+                ),
+              ]),
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
 }
 
 class _TwoColumn extends StatelessWidget {
@@ -150,49 +304,6 @@ class _TwoColumn extends StatelessWidget {
       );
 }
 
-class _QuickActionCard extends StatelessWidget {
-  const _QuickActionCard();
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(KbSpace.lg),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(KbSpace.radius),
-          gradient: const LinearGradient(
-              colors: [KbColors.teal600, Color(0xFF0E5A6B), KbColors.navy800]),
-        ),
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          runSpacing: KbSpace.md,
-          spacing: KbSpace.md,
-          children: [
-            const SizedBox(
-              width: 420,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Post a barangay announcement',
-                    style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-                SizedBox(height: 6),
-                Text(
-                    'Purok meetings, blood donation drives, assistance distribution. '
-                    'Residents get it in the app, and you can see who has read it.',
-                    style: TextStyle(color: Colors.white, fontSize: 15)),
-              ]),
-            ),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: KbColors.text,
-                  minimumSize: const Size(0, 48)),
-              onPressed: () => context.go('/admin/announcements/new'),
-              icon: const Icon(Icons.add_comment_outlined),
-              label: const Text('New Announcement'),
-            ),
-          ],
-        ),
-      );
-}
-
 class _TodayCard extends StatelessWidget {
   const _TodayCard({required this.t});
   final Map<String, dynamic> t;
@@ -200,18 +311,29 @@ class _TodayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SectionCard(
         title: "Today's Activity",
+        icon: Icons.today_rounded,
         child: Row(children: [
-          Expanded(child: _todayStat('New concerns', '${t['concernsToday']}', KbColors.teal600)),
+          Expanded(child: _todayStat(Icons.report_outlined, 'New concerns', '${t['concernsToday']}', KbColors.teal600)),
+          const SizedBox(width: 12),
           Expanded(
-              child: _todayStat('New document requests', '${t['documentRequestsToday']}', KbColors.info)),
+              child: _todayStat(Icons.description_outlined, 'Document requests',
+                  '${t['documentRequestsToday']}', KbColors.info)),
         ]),
       );
 
-  Widget _todayStat(String label, String value, Color color) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(color: KbColors.textMuted)),
-        Text(value, style: TextStyle(color: color, fontSize: 30, fontWeight: FontWeight.w800)),
-      ]);
+  Widget _todayStat(IconData icon, String label, String value, Color color) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(KbSpace.radiusSm),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(height: 8),
+          Text(value, style: TextStyle(color: color, fontSize: 28, height: 1.1, fontWeight: FontWeight.w800)),
+          Text(label, style: const TextStyle(color: KbColors.textMuted, fontSize: 13)),
+        ]),
+      );
 }
 
 class _RecentConcerns extends StatelessWidget {
@@ -221,8 +343,9 @@ class _RecentConcerns extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SectionCard(
         title: 'Recent Concerns',
+        icon: Icons.report_outlined,
         action: TextButton(
-            onPressed: () => context.go('/admin/concerns'), child: const Text('View all →')),
+            onPressed: () => context.go('/admin/concerns'), child: const Text('View all')),
         child: items.isEmpty
             ? const EmptyState(icon: Icons.inbox_outlined, message: 'No concerns submitted yet.')
             : Column(children: [
@@ -230,11 +353,9 @@ class _RecentConcerns extends StatelessWidget {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     onTap: () => context.go('/admin/concerns/${c['referenceNo']}'),
-                    leading: CircleAvatar(
-                      backgroundColor: KbColors.teal600.withValues(alpha: 0.12),
-                      child: Icon(c['channel'] == 'sms' ? Icons.sms_outlined : Icons.report_outlined,
-                          color: KbColors.teal600),
-                    ),
+                    leading: KbIconTile(
+                        c['channel'] == 'sms' ? Icons.sms_outlined : Icons.report_outlined,
+                        color: KbColors.teal600, size: 42),
                     title: Text('${c['title']}',
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -252,8 +373,9 @@ class _RecentDocuments extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SectionCard(
         title: 'Recent Document Requests',
+        icon: Icons.description_outlined,
         action: TextButton(
-            onPressed: () => context.go('/admin/documents'), child: const Text('View all →')),
+            onPressed: () => context.go('/admin/documents'), child: const Text('View all')),
         child: items.isEmpty
             ? const EmptyState(
                 icon: Icons.description_outlined, message: 'No document requests yet.')
@@ -262,10 +384,7 @@ class _RecentDocuments extends StatelessWidget {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     onTap: () => context.go('/admin/documents/${d['referenceNo']}'),
-                    leading: CircleAvatar(
-                      backgroundColor: KbColors.info.withValues(alpha: 0.12),
-                      child: const Icon(Icons.description_outlined, color: KbColors.info),
-                    ),
+                    leading: const KbIconTile(Icons.description_outlined, color: KbColors.info, size: 42),
                     title: Text('${d['documentType']}',
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text('${d['referenceNo']} · ${d['residentName']} · ${timeAgo(d['createdAt'])}'),
@@ -283,8 +402,9 @@ class _RecentActivity extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SectionCard(
         title: 'Recent Activity',
+        icon: Icons.history_rounded,
         action: TextButton(
-            onPressed: () => context.go('/admin/logs'), child: const Text('Full log →')),
+            onPressed: () => context.go('/admin/logs'), child: const Text('Full log')),
         child: items.isEmpty
             ? const EmptyState(icon: Icons.history, message: 'No activity yet.')
             : Column(children: [
@@ -322,26 +442,53 @@ class _StatusSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SectionCard(
         title: 'Status Summary',
+        icon: Icons.insights_rounded,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Concerns', style: TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
+          _group('Concerns', [
             for (final s in ConcernStatus.values)
-              _chip(StatusBadge.concern(s), concerns[s.code]),
+              (s.label, StatusBadge.concernColor(s), (concerns[s.code] as num?)?.toInt() ?? 0),
           ]),
-          const SizedBox(height: KbSpace.md),
-          const Text('Document requests', style: TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
+          const SizedBox(height: KbSpace.lg),
+          _group('Document requests', [
             for (final s in DocumentRequestStatus.values)
-              _chip(StatusBadge.document(s), documents[s.code]),
+              (s.label, StatusBadge.documentColor(s), (documents[s.code] as num?)?.toInt() ?? 0),
           ]),
         ]),
       );
 
-  Widget _chip(Widget badge, Object? n) => Row(mainAxisSize: MainAxisSize.min, children: [
-        badge,
-        const SizedBox(width: 4),
-        Text('${n ?? 0}', style: const TextStyle(fontWeight: FontWeight.w700)),
-      ]);
+  Widget _group(String title, List<(String, Color, int)> rows) {
+    final total = rows.fold<int>(0, (a, r) => a + r.$3);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+        const Spacer(),
+        Text('$total total', style: const TextStyle(color: KbColors.textMuted, fontSize: 13)),
+      ]),
+      const SizedBox(height: 10),
+      // One stacked bar showing the share of each status.
+      ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: SizedBox(
+          height: 10,
+          child: total == 0
+              ? Container(color: KbColors.border)
+              : Row(children: [
+                  for (final r in rows)
+                    if (r.$3 > 0) Expanded(flex: r.$3, child: Container(color: r.$2)),
+                ]),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Wrap(spacing: 16, runSpacing: 8, children: [
+        for (final r in rows)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: r.$2, shape: BoxShape.circle)),
+            const SizedBox(width: 6),
+            Text(r.$1, style: const TextStyle(color: KbColors.textMuted, fontSize: 13)),
+            const SizedBox(width: 4),
+            Text('${r.$3}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+          ]),
+      ]),
+    ]);
+  }
 }

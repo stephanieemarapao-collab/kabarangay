@@ -6,11 +6,11 @@ import 'package:shared_ui/shared_ui.dart';
 import 'resident_widgets.dart';
 
 const _tabs = [
-  ('/home', Icons.home_outlined, Icons.home, 'Home'),
-  ('/concerns', Icons.report_outlined, Icons.report, 'Concerns'),
-  ('/documents', Icons.description_outlined, Icons.description, 'Documents'),
-  ('/announcements', Icons.campaign_outlined, Icons.campaign, 'News'),
-  ('/profile', Icons.person_outline, Icons.person, 'Profile'),
+  ('/home', Icons.home_outlined, Icons.home_rounded, 'Home'),
+  ('/concerns', Icons.report_outlined, Icons.report_rounded, 'Concerns'),
+  ('/documents', Icons.description_outlined, Icons.description_rounded, 'Documents'),
+  ('/announcements', Icons.campaign_outlined, Icons.campaign_rounded, 'News'),
+  ('/profile', Icons.person_outline_rounded, Icons.person_rounded, 'Profile'),
 ];
 
 /// Resident layout: top bar with notification bell, bottom navigation.
@@ -31,33 +31,41 @@ class ResidentShell extends ConsumerWidget {
     final unread = ref.watch(unreadNotificationsProvider).value ?? 0;
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: KbColors.navy900,
-        foregroundColor: Colors.white,
-        toolbarHeight: 64,
-        title: const KbLogo(size: 30),
+        title: const KbLogo(size: 34),
         actions: [
           IconButton(
             tooltip: 'Notifications',
-            iconSize: 28,
+            style: IconButton.styleFrom(
+                backgroundColor: Colors.white.withValues(alpha: 0.08),
+                minimumSize: const Size(46, 46)),
             onPressed: () => context.push('/notifications'),
             icon: Badge(
               isLabelVisible: unread > 0,
               label: Text(unread > 99 ? '99+' : '$unread'),
-              child: const Icon(Icons.notifications_outlined),
+              child: const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 26),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
         ],
       ),
-      body: child,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => context.go(_tabs[i].$1),
-        indicatorColor: KbColors.teal600.withValues(alpha: 0.18),
-        destinations: [
-          for (final t in _tabs)
-            NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3), label: t.$4),
-        ],
+      body: AnimatedSwitcher(
+        duration: KbMotion.normal,
+        switchInCurve: KbMotion.curve,
+        child: KeyedSubtree(key: ValueKey(_index), child: child),
+      ),
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: KbColors.border)),
+          boxShadow: [BoxShadow(color: Color(0x0F0B1F3A), blurRadius: 16, offset: Offset(0, -4))],
+        ),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: (i) => context.go(_tabs[i].$1),
+          destinations: [
+            for (final t in _tabs)
+              NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3), label: t.$4),
+          ],
+        ),
       ),
     );
   }

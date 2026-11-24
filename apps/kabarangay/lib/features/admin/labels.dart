@@ -26,12 +26,20 @@ String actionLabel(String action) => switch (action) {
       'official_created' => 'Official account created',
       'official_activated' => 'Official account activated',
       'official_deactivated' => 'Official account deactivated',
+      'official_password_reset' => 'Official password reset',
+      'phone_verified' => 'Mobile number verified for SMS',
+      'concern_submitted_sms' => 'Concern reported by SMS',
+      'sms_simulated' => 'SMS simulator used',
+      'sms_opt_in' => 'Turned on SMS announcements',
+      'sms_opt_out' => 'Turned off SMS announcements',
       _ => action.replaceAll('_', ' '),
     };
 
 Color actionColor(String action) => switch (action) {
       'login_failed' || 'account_locked' || 'resident_deactivated' => KbColors.error,
-      'session_timeout' || 'resident_password_reset' => KbColors.warning,
+      'session_timeout' || 'resident_password_reset' || 'official_password_reset' ||
+          'sms_opt_out' =>
+        KbColors.warning,
       'login_success' || 'resident_registered' => KbColors.success,
       _ => KbColors.teal600,
     };

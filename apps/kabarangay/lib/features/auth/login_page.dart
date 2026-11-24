@@ -26,59 +26,103 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             'Account created. Sign in with your full name and password.';
       });
 
+  Widget _formCard(BuildContext context, {required bool wide}) => Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(KbSpace.radiusLg),
+          border: Border.all(color: KbColors.border),
+          boxShadow: KbShadows.raised,
+        ),
+        padding: EdgeInsets.all(wide ? 36 : 22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(_tab == 0 ? 'Welcome back' : 'Create your account',
+                style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: KbSpace.xs),
+            Text(
+                _tab == 0
+                    ? 'Sign in to continue to KaBarangay.'
+                    : 'For residents of Barangay San Andres, Panaon.',
+                style: const TextStyle(color: KbColors.textMuted, fontSize: 15)),
+            const SizedBox(height: KbSpace.lg),
+            _Tabs(
+              selected: _tab,
+              onChanged: (i) => setState(() {
+                _tab = i;
+                _successMessage = null;
+              }),
+            ),
+            const SizedBox(height: KbSpace.lg),
+            AnimatedSwitcher(
+              duration: KbMotion.normal,
+              switchInCurve: KbMotion.curve,
+              child: _tab == 0
+                  ? SignInForm(
+                      key: ValueKey('in-$_prefillUsername'),
+                      initialUsername: _prefillUsername,
+                      successMessage: _successMessage,
+                    )
+                  : RegisterForm(key: const ValueKey('reg'), onRegistered: _onRegistered),
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
-    return Scaffold(
-      body: Row(children: [
-        if (wide) const Expanded(child: _Hero()),
-        Expanded(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(KbSpace.lg),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(KbSpace.xl),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!wide) ...[
-                          const KbLogo(light: false, size: 40),
-                          const SizedBox(height: KbSpace.lg),
-                        ],
-                        Text('Welcome to KaBarangay',
-                            style: Theme.of(context).textTheme.headlineMedium),
-                        const SizedBox(height: KbSpace.xs),
-                        const Text('Barangay San Andres, Panaon, Misamis Occidental',
-                            style: TextStyle(color: KbColors.textMuted)),
-                        const SizedBox(height: KbSpace.lg),
-                        _Tabs(
-                          selected: _tab,
-                          onChanged: (i) => setState(() {
-                            _tab = i;
-                            _successMessage = null;
-                          }),
-                        ),
-                        const SizedBox(height: KbSpace.lg),
-                        if (_tab == 0)
-                          SignInForm(
-                            key: ValueKey(_prefillUsername),
-                            initialUsername: _prefillUsername,
-                            successMessage: _successMessage,
-                          )
-                        else
-                          RegisterForm(onRegistered: _onRegistered),
-                      ],
-                    ),
-                  ),
+    if (wide) {
+      return Scaffold(
+        body: Row(children: [
+          const Expanded(flex: 11, child: _Hero()),
+          Expanded(
+            flex: 10,
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(KbSpace.xl),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: _formCard(context, wide: true),
                 ),
               ),
             ),
           ),
-        ),
-      ]),
+        ]),
+      );
+    }
+    // Phones: branded header with the form card overlapping it.
+    return Scaffold(
+      body: SingleChildScrollView(
+        child: Column(children: [
+          Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(gradient: KbColors.heroGradient),
+            padding: EdgeInsets.fromLTRB(24, MediaQuery.paddingOf(context).top + 32, 24, 72),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const KbLogo(size: 44),
+              const SizedBox(height: 22),
+              const Text('Serbisyo sa barangay,\nmas duol sa katawhan.',
+                  style: TextStyle(
+                      color: Colors.white, fontSize: 24, height: 1.2,
+                      fontWeight: FontWeight.w800, letterSpacing: -0.3)),
+              const SizedBox(height: 8),
+              Text('Report concerns, request documents and get announcements.',
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 14.5)),
+            ]),
+          ),
+          Transform.translate(
+            offset: const Offset(0, -44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: _formCard(context, wide: false),
+              ),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }
@@ -152,43 +196,84 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         decoration: const BoxDecoration(gradient: KbColors.heroGradient),
-        padding: const EdgeInsets.all(64),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const KbLogo(),
-            const SizedBox(height: 48),
-            const Text('Serbisyo sa barangay,\nmas duol sa katawhan.',
-                style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 40,
-                    height: 1.15,
-                    fontWeight: FontWeight.w800)),
-            const SizedBox(height: KbSpace.md),
-            const Text(
-                'Concerns, document requests and announcements for Barangay San Andres in one place.',
-                style: TextStyle(color: Colors.white70, fontSize: 17)),
-            const SizedBox(height: KbSpace.xl),
-            for (final (icon, text) in _points)
-              Padding(
-                padding: const EdgeInsets.only(bottom: KbSpace.md),
-                child: Row(children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(10)),
-                    child: Icon(icon, color: KbColors.teal500, size: 20),
-                  ),
-                  const SizedBox(width: KbSpace.md),
-                  Flexible(
-                    child: Text(text,
-                        style: const TextStyle(color: Colors.white, fontSize: 16)),
-                  ),
-                ]),
+        child: Stack(children: [
+          Positioned(
+            right: -120,
+            top: -120,
+            child: Container(
+              width: 420,
+              height: 420,
+              decoration: BoxDecoration(
+                  shape: BoxShape.circle, color: KbColors.teal500.withValues(alpha: 0.08)),
+            ),
+          ),
+          Positioned(
+            left: -80,
+            bottom: -140,
+            child: Container(
+              width: 340,
+              height: 340,
+              decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.06), width: 40)),
+            ),
+          ),
+          Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 64, vertical: 48),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const KbLogo(size: 52),
+                    const SizedBox(height: 56),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: KbColors.teal500.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text('BARANGAY E-SERVICES',
+                          style: TextStyle(
+                              color: KbColors.teal500, fontSize: 12, letterSpacing: 1.4,
+                              fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(height: 18),
+                    const Text('Serbisyo sa barangay,\nmas duol sa katawhan.',
+                        style: TextStyle(
+                            color: Colors.white, fontSize: 44, height: 1.12,
+                            letterSpacing: -1, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: KbSpace.md),
+                    Text(
+                        'Concerns, document requests and announcements for Barangay San Andres, '
+                        'Panaon, in one place.',
+                        style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 17, height: 1.5)),
+                    const SizedBox(height: 40),
+                    for (final (icon, text) in _points)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.05),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                          borderRadius: BorderRadius.circular(KbSpace.radiusSm),
+                        ),
+                        child: Row(children: [
+                          KbIconTile(icon, color: KbColors.teal500, size: 36),
+                          const SizedBox(width: 14),
+                          Flexible(
+                            child: Text(text,
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
+                          ),
+                        ]),
+                      ),
+                  ],
+                ),
               ),
-          ],
-        ),
+            ),
+          ),
+        ]),
       );
 }

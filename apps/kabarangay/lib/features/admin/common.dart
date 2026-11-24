@@ -181,13 +181,23 @@ class ListRow extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: KbSpace.md, vertical: 14),
-          decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: KbColors.border))),
-          child: Row(children: children),
+  Widget build(BuildContext context) => Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: KbColors.teal50.withValues(alpha: 0.6),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: KbSpace.md, vertical: 14),
+            decoration: const BoxDecoration(
+                border: Border(bottom: BorderSide(color: KbColors.border))),
+            child: Row(children: [
+              ...children,
+              if (onTap != null) ...[
+                const SizedBox(width: 8),
+                const Icon(Icons.chevron_right_rounded, color: KbColors.textFaint, size: 20),
+              ],
+            ]),
+          ),
         ),
       );
 }
@@ -198,15 +208,19 @@ class HeaderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: KbSpace.md, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: KbSpace.md, vertical: 11),
         decoration: BoxDecoration(
-          color: KbColors.background,
-          borderRadius: BorderRadius.circular(8),
+          color: KbColors.surfaceAlt,
+          border: Border.all(color: KbColors.border),
+          borderRadius: BorderRadius.circular(KbSpace.radiusXs),
         ),
         child: DefaultTextStyle.merge(
           style: const TextStyle(
-              color: KbColors.textMuted, fontWeight: FontWeight.w600, fontSize: 13),
-          child: Row(children: children),
+              color: KbColors.textMuted,
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+              letterSpacing: 0.6),
+          child: Row(children: [...children, const SizedBox(width: 28)]),
         ),
       );
 }
