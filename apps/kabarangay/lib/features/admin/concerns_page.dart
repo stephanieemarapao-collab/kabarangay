@@ -202,7 +202,7 @@ class _ConcernDetailPageState extends ConsumerState<ConcernDetailPage> {
               InfoRow('Category', categoryLabel(c['category'] as String?)),
               InfoRow('Location', c['location'] as String?),
               InfoRow('Submitted', formatDateTime(c['createdAt'])),
-              InfoRow('Submitted via', c['channel'] == 'sms' ? 'Text message (SMS Mode)' : 'App / website'),
+              InfoRow('Submitted via', c['channel'] == 'sms' ? 'Text message (SMS)' : 'App / website'),
               const SizedBox(height: KbSpace.sm),
               const Text('Description', style: TextStyle(color: KbColors.textMuted)),
               const SizedBox(height: 6),

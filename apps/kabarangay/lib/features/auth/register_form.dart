@@ -113,7 +113,7 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
                 decoration: const InputDecoration(
                   prefixIcon: Icon(Icons.phone_android),
                   hintText: '09XX XXX XXXX',
-                  helperText: 'Used for SMS Mode and barangay updates only.',
+                  helperText: 'Used for barangay updates only.',
                 ),
               ),
               const FieldLabel('Purok'),

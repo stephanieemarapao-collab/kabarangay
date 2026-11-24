@@ -190,7 +190,7 @@ class _Hero extends StatelessWidget {
     (Icons.report_outlined, 'Report concerns without going to the barangay hall'),
     (Icons.description_outlined, 'Request documents and know when they are ready'),
     (Icons.campaign_outlined, 'Get barangay announcements on time'),
-    (Icons.sms_outlined, 'No internet? Use SMS Mode by text message'),
+    (Icons.sms_outlined, 'No internet? You can still text your barangay'),
   ];
 
   @override

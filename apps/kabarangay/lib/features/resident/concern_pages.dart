@@ -361,12 +361,6 @@ class ConcernTrackingPage extends ConsumerWidget {
                 ],
               ]),
             ),
-            const SizedBox(height: KbSpace.md),
-            Text(
-              'Check by text: send STATUS ${c['referenceNo']} to the barangay SMS number.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: KbColors.textMuted),
-            ),
           ]);
         },
       ),

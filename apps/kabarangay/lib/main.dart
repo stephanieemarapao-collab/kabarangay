@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_ui/shared_ui.dart';
 
+import 'core/offline.dart';
 import 'router.dart';
 
 /// One app for residents and barangay officials, built for Android and web.
@@ -18,5 +19,6 @@ class KaBarangayApp extends ConsumerWidget {
         debugShowCheckedModeBanner: false,
         theme: buildKbTheme(),
         routerConfig: ref.watch(routerProvider),
+        builder: (context, child) => OfflineGate(child: child ?? const SizedBox.shrink()),
       );
 }

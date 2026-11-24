@@ -439,12 +439,6 @@ class DocumentTrackingPage extends ConsumerWidget {
                   label: const Text('Cancel request'),
                 ),
               ],
-              const SizedBox(height: KbSpace.md),
-              Text(
-                'Check by text: send DOCSTATUS ${d['referenceNo']} to the barangay SMS number.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: KbColors.textMuted),
-              ),
             ],
           );
         },

@@ -42,7 +42,6 @@ class ResidentProfilePage extends ConsumerWidget {
           padding: const EdgeInsets.all(KbSpace.md),
           child: Column(children: [
             InfoRow('Contact number', formatMobile(p['mobileNumber'])),
-            InfoRow('SMS Mode', p['mobileVerified'] == true ? 'Number verified' : 'Not verified yet'),
             InfoRow('Purok', p['purok'] as String?),
             InfoRow('Address', p['address'] as String?),
             InfoRow('Birth date', p['birthDate'] == null ? null : formatDate(p['birthDate'])),
@@ -56,13 +55,6 @@ class ResidentProfilePage extends ConsumerWidget {
           _Tile(Icons.edit_outlined, 'Edit my profile', () => context.push('/profile/edit')),
           const Divider(height: 1),
           _Tile(Icons.lock_outline, 'Change password', () => context.push('/profile/password')),
-          const Divider(height: 1),
-          if (p['mobileVerified'] != true) ...[
-            _Tile(Icons.verified_outlined, 'Verify number for SMS',
-                () => context.push('/profile/verify-phone')),
-            const Divider(height: 1),
-          ],
-          _Tile(Icons.sms_outlined, 'How to use SMS Mode', () => context.push('/sms-mode')),
           const Divider(height: 1),
           _Tile(Icons.notifications_outlined, 'Notifications', () => context.push('/notifications')),
         ]),

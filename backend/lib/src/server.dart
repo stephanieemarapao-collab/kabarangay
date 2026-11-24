@@ -83,11 +83,11 @@ Handler buildHandler(AppConfig config, Pool<void>? pool,
       final file = await site(r);
       if (file.statusCode != 404) {
         return file.change(headers: {
-          // index.html and the service worker must update after a deploy.
-          'cache-control': r.url.path.isEmpty || r.url.path.endsWith('.html') ||
-                  r.url.path.contains('service_worker') || r.url.path.endsWith('version.json')
-              ? 'no-cache'
-              : 'public, max-age=3600',
+          // Flutter's files keep the same names in every build, so browsers
+          // must check for a newer copy each time (an unchanged file is just
+          // a quick "304 Not Modified"). Otherwise residents could see the old
+          // version for hours after an update.
+          'cache-control': 'no-cache',
         });
       }
     }

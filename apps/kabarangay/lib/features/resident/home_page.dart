@@ -69,23 +69,6 @@ class _ResidentHomePageState extends ConsumerState<ResidentHomePage> {
                 KbColors.navy700, () => context.go('/announcements')),
           ],
         ),
-        const SizedBox(height: 12),
-        TapCard(
-          onTap: () => context.push('/sms-mode'),
-          color: const Color(0xFFFFFBEB),
-          child: const Row(children: [
-            KbIconTile(Icons.sms_outlined, color: KbColors.warning, size: 42),
-            SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('No mobile data?', style: TextStyle(fontWeight: FontWeight.w800)),
-                Text('Use SMS Mode to report and check status by text.',
-                    style: TextStyle(color: KbColors.textMuted, fontSize: 13)),
-              ]),
-            ),
-            Icon(Icons.chevron_right_rounded, color: KbColors.textMuted),
-          ]),
-        ),
         const SizedBox(height: KbSpace.lg),
         Loader<_HomeData>(
           key: ValueKey(_version),

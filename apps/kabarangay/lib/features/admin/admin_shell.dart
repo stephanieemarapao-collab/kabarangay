@@ -3,19 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_ui/shared_ui.dart';
 
-import '../../core/api_client.dart';
 import '../../core/session.dart';
 import '../../core/widgets.dart';
-
-/// Whether the server runs with simulated SMS (shows the yellow strip).
-final smsSimulatedProvider = FutureProvider<bool>((ref) async {
-  try {
-    final h = await ref.read(apiClientProvider).get('/health');
-    return h['smsSimulated'] == true;
-  } catch (_) {
-    return false;
-  }
-});
 
 /// Sidebar collapsed to icons (medium screens); kept across page changes.
 final _collapsed = ValueNotifier<bool>(false);
@@ -39,7 +28,6 @@ const _sections = [
   ]),
   ('COMMUNITY', [
     _NavItem('/admin/residents', Icons.groups_outlined, Icons.groups_rounded, 'Residents'),
-    _NavItem('/admin/sms', Icons.sms_outlined, Icons.sms_rounded, 'SMS'),
   ]),
   ('ACCOUNT', [
     _NavItem('/admin/logs', Icons.fact_check_outlined, Icons.fact_check_rounded, 'Activity Logs'),
@@ -59,11 +47,7 @@ class AdminShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final width = MediaQuery.sizeOf(context).width;
-    final simulated = ref.watch(smsSimulatedProvider).value ?? false;
-    final content = Column(children: [
-      if (simulated) const SimulationBanner(),
-      Expanded(child: child),
-    ]);
+    final content = child;
 
     if (width >= 760) {
       return Scaffold(

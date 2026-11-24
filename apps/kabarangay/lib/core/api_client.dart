@@ -52,6 +52,9 @@ class ApiClient {
   /// Called when a signed-in request gets 401 (session expired or revoked).
   void Function()? onUnauthorized;
 
+  /// Called when the server could not be reached (shows the offline alert).
+  void Function()? onNetworkError;
+
   Future<Map<String, dynamic>> get(String path) => _send('GET', path);
 
   Future<Map<String, dynamic>> post(String path, [Map<String, Object?>? body]) =>
@@ -71,6 +74,7 @@ class ApiClient {
       res = await http.Response.fromStream(
           await _http.send(req).timeout(const Duration(seconds: 60)));
     } catch (_) {
+      onNetworkError?.call();
       throw ApiException('Could not upload the photo. Check your internet connection.');
     }
     if (res.statusCode >= 200 && res.statusCode < 300) return _json(res);
@@ -98,9 +102,11 @@ class ApiClient {
       }
       return res;
     } on TimeoutException {
+      onNetworkError?.call();
       throw ApiException('The server took too long to respond. Please try again.');
     } catch (e) {
       if (e is ApiException) rethrow;
+      onNetworkError?.call();
       throw ApiException(
           'Cannot reach the KaBarangay server. Check your internet connection.');
     }

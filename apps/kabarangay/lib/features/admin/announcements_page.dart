@@ -287,7 +287,7 @@ class _AnnouncementFormState extends ConsumerState<_AnnouncementForm> {
             context,
             _sendSms
                 ? 'Announcement published. Text sent to $texted resident(s)'
-                    '${res['smsSimulated'] == true ? ' (SIMULATION: see the SMS page).' : '.'}'
+                    '${res['smsSimulated'] == true ? ' (simulated: no real SMS sent).' : '.'}'
                 : 'Announcement published.');
         if (_isNew) {
           context.go('/admin/announcements/$id');
@@ -363,7 +363,7 @@ class _AnnouncementFormState extends ConsumerState<_AnnouncementForm> {
               onChanged: (_status == 'draft')
                   ? (v) => setState(() => _sendSms = v ?? false)
                   : null,
-              title: const Text('Important: also send by text message (SMS Mode)'),
+              title: const Text('Important: also send by text message'),
               subtitle: const Text(
                   'For residents without internet. Goes to residents with a verified number. '
                   'SMS-only readers cannot be counted as "read".'),

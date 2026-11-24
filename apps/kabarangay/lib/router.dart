@@ -12,7 +12,6 @@ import 'features/admin/concerns_page.dart';
 import 'features/admin/dashboard_page.dart';
 import 'features/admin/documents_page.dart';
 import 'features/admin/residents_page.dart';
-import 'features/admin/sms_page.dart';
 import 'features/auth/change_password_form.dart';
 import 'features/auth/login_page.dart';
 import 'features/resident/announcement_pages.dart';
@@ -22,8 +21,6 @@ import 'features/resident/home_page.dart';
 import 'features/resident/notifications_page.dart';
 import 'features/resident/profile_pages.dart';
 import 'features/resident/resident_shell.dart';
-import 'features/resident/sms_mode_page.dart';
-import 'features/resident/verify_phone_page.dart';
 
 /// Routes, guarded by the session: signed-out users see /login, officials
 /// get /admin/..., residents get /home. Residents can never open /admin
@@ -82,8 +79,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           path: '/announcements/:id',
           builder: (_, s) => AnnouncementDetailPage(id: int.parse(s.pathParameters['id']!))),
       GoRoute(path: '/notifications', builder: (_, _) => const NotificationsPage()),
-      GoRoute(path: '/sms-mode', builder: (_, _) => const SmsModePage()),
-      GoRoute(path: '/profile/verify-phone', builder: (_, _) => const VerifyPhonePage()),
       GoRoute(path: '/profile/edit', builder: (_, _) => const EditProfilePage()),
       GoRoute(path: '/profile/password', builder: (_, _) => const ResidentPasswordPage()),
       ShellRoute(
@@ -110,7 +105,6 @@ final routerProvider = Provider<GoRouter>((ref) {
               builder: (_, s) =>
                   AnnouncementEditorPage(id: int.tryParse(s.pathParameters['id']!))),
           GoRoute(path: '/admin/residents', builder: (_, _) => const ResidentsPage()),
-          GoRoute(path: '/admin/sms', builder: (_, _) => const SmsPage()),
           GoRoute(path: '/admin/logs', builder: (_, _) => const ActivityLogsPage()),
           GoRoute(path: '/admin/account', builder: (_, _) => const AccountPage()),
         ],
