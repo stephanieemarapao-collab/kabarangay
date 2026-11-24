@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KaBarangay Poster</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<style>
+  :root { --navy:#0B1F3A; --teal:#0FA99A; --muted:#64748B; --line:#E5EAF0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Inter, "Segoe UI", Arial, sans-serif; color:#10243E; background:#F3F6FA; }
+  .controls { max-width: 210mm; margin: 16px auto; padding: 12px 16px; background:#fff; border:1px solid var(--line); border-radius:12px; }
+  .controls label { font-weight:600; display:block; margin-bottom:6px; }
+  .controls input { width:100%; padding:10px; font-size:15px; border:1px solid var(--line); border-radius:8px; }
+  .controls p { color:var(--muted); font-size:13px; margin:8px 0 0; }
+  .controls button { margin-top:10px; padding:10px 16px; background:var(--teal); color:#fff; border:0; border-radius:8px; font-weight:700; cursor:pointer; }
+  .page { width:210mm; min-height:297mm; margin:0 auto 24px; background:#fff; padding:16mm 16mm 12mm; display:flex; flex-direction:column; }
+  header { background:var(--navy); color:#fff; border-radius:14px; padding:12mm 10mm; text-align:center; }
+  header h1 { margin:0; font-size:40pt; letter-spacing:-0.5px; }
+  header .tag { margin:4px 0 0; font-size:17pt; color:#9FE7DF; font-weight:600; }
+  header .place { margin:6px 0 0; font-size:12pt; opacity:.85; }
+  .lead { text-align:center; font-size:15pt; margin:8mm 0 6mm; }
+  .qrs { display:grid; grid-template-columns:1fr 1fr; gap:8mm; }
+  .card { border:2px solid var(--line); border-radius:14px; padding:6mm; text-align:center; }
+  .card h2 { margin:0 0 2mm; font-size:16pt; }
+  .card .who { color:var(--muted); font-size:11pt; margin:0 0 4mm; }
+  .qr { width:62mm; height:62mm; margin:0 auto; display:flex; align-items:center; justify-content:center; }
+  .qr svg { width:100%; height:100%; }
+  .qr.empty { border:2px dashed var(--line); color:var(--muted); font-size:10pt; padding:6mm; }
+  .url { font-family: Consolas, monospace; font-size:9.5pt; word-break:break-all; margin-top:3mm; }
+  .steps { font-size:10.5pt; text-align:left; margin:4mm 0 0; padding-left:5mm; }
+  .sms { margin-top:8mm; border-radius:14px; background:#ECFDF9; border:2px solid #BDEFE7; padding:6mm 8mm; }
+  .sms h2 { margin:0 0 2mm; font-size:16pt; }
+  .sms table { width:100%; border-collapse:collapse; font-size:11.5pt; }
+  .sms td { padding:2mm 1mm; border-top:1px solid #CDEFEA; vertical-align:top; }
+  .sms td:first-child { font-family:Consolas, monospace; font-weight:700; white-space:nowrap; padding-right:4mm; }
+  .sms .note { font-size:10pt; color:var(--muted); margin:2mm 0 0; }
+  footer { margin-top:auto; padding-top:6mm; text-align:center; font-size:9.5pt; color:var(--muted); }
+  @media print {
+    body { background:#fff; }
+    .controls { display:none; }
+    .page { margin:0; box-shadow:none; }
+    @page { size:A4; margin:0; }
+  }
+  @media (max-width: 800px) {
+    .page { width:auto; min-height:auto; padding:16px; }
+    .qrs { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="controls">
+  <label for="apk">Link to the Android app (APK), e.g. your Google Drive share link</label>
+  <input id="apk" placeholder="https://drive.google.com/file/d/..." autocomplete="off">
+  <p>Paste the link, then press Print (Ctrl+P). This box does not appear on paper. Upload the APK to Google Drive and set sharing to "Anyone with the link".</p>
+  <button onclick="window.print()">Print poster</button>
+</div>
+
+<div class="page">
+  <header>
+    <h1>KaBarangay</h1>
+    <p class="tag">Serbisyo sa barangay, mas duol sa katawhan.</p>
+    <p class="place">Barangay San Andres, Panaon, Misamis Occidental</p>
+  </header>
+
+  <p class="lead">Report concerns, request documents, and get barangay announcements from your phone.</p>
+
+  <div class="qrs">
+    <div class="card">
+      <h2>Android app</h2>
+      <p class="who">For Android phones</p>
+      <div class="qr empty" id="qr-apk">Paste the APK link above to show this QR code</div>
+      <div class="url" id="url-apk"></div>
+      <ol class="steps">
+        <li>Scan and download the app.</li>
+        <li>Allow "Install unknown apps" if asked, then Install.</li>
+        <li>Open KaBarangay and tap Register.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2>Website</h2>
+      <p class="who">For iPhone and any phone or computer</p>
+      <div class="qr" id="qr-web"></div>
+      <div class="url">https://kabarangay-oc1t.onrender.com</div>
+      <ol class="steps">
+        <li>Scan to open the website.</li>
+        <li>Tap Register and fill in your details.</li>
+        <li>iPhone: Share, then "Add to Home Screen".</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="sms">
+    <h2>No internet? Use SMS Mode</h2>
+    <table>
+      <tr><td>REPORT &lt;problem&gt;</td><td>Report a concern. Example: REPORT Baha sa Purok 3, barado ang kanal</td></tr>
+      <tr><td>STATUS &lt;CN-number&gt;</td><td>Check your concern. Example: STATUS CN-2026-000124</td></tr>
+      <tr><td>DOCSTATUS &lt;DR-number&gt;</td><td>Check if your document is ready</td></tr>
+      <tr><td>HELP</td><td>List of commands</td></tr>
+      <tr><td>STOP / START</td><td>Turn SMS announcements off or on</td></tr>
+    </table>
+    <p class="note">Verify your number once in the app (Profile, Verify number for SMS). Regular SMS charges apply. Barangay SMS number: ____________________</p>
+  </div>
+
+  <footer>Documents are claimed in person at the barangay hall; fees are paid there. Disputes are settled through the Katarungang Pambarangay.<br>Your information is used only for barangay services (Data Privacy Act of 2012, RA 10173).</footer>
+</div>
+
+<script>
+  function draw(el, text) {
+    const q = qrcode(0, 'M');
+    q.addData(text);
+    q.make();
+    el.innerHTML = q.createSvgTag({ cellSize: 8, margin: 0, scalable: true });
+    el.classList.remove('empty');
+  }
+  draw(document.getElementById('qr-web'), 'https://kabarangay-oc1t.onrender.com');
+  const input = document.getElementById('apk');
+  const box = document.getElementById('qr-apk');
+  const url = document.getElementById('url-apk');
+  function update() {
+    const v = input.value.trim();
+    try { localStorage.setItem('kb-apk-link', v); } catch (e) {}
+    if (/^https?:\/\/\S+$/.test(v)) { draw(box, v); url.textContent = v; }
+    else { box.textContent = 'Paste the APK link above to show this QR code'; box.classList.add('empty'); url.textContent = ''; }
+  }
+  try { input.value = localStorage.getItem('kb-apk-link') || ''; } catch (e) {}
+  input.addEventListener('input', update);
+  update();
+</script>
+</body>
+</html>
