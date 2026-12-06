@@ -12,8 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api_client.dart';
 
 /// Barangay hotline shown in the offline alert.
-/// TODO: replace with the official number once the barangay provides it.
-const barangayContactNumber = '09XX XXX XXXX';
+const barangayContactNumber = "";
 
 /// Watches the connection and confirms real internet access (not just that
 /// Wi-Fi or mobile data is switched on).
