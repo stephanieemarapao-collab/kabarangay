@@ -10,6 +10,7 @@ import 'features/admin/admin_shell.dart';
 import 'features/admin/announcements_page.dart';
 import 'features/admin/concerns_page.dart';
 import 'features/admin/dashboard_page.dart';
+import 'features/admin/document_editor_page.dart';
 import 'features/admin/documents_page.dart';
 import 'features/admin/residents_page.dart';
 import 'features/auth/change_password_form.dart';
@@ -94,6 +95,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
               path: '/admin/documents/:ref',
               builder: (_, s) => DocumentDetailPage(reference: s.pathParameters['ref']!)),
+          GoRoute(
+              path: '/admin/documents/:ref/document',
+              builder: (_, s) => DocumentEditorPage(
+                  reference: s.pathParameters['ref']!,
+                  openPreview: s.uri.queryParameters['preview'] == '1')),
           GoRoute(
               path: '/admin/announcements',
               builder: (_, _) => const AnnouncementsPage()),

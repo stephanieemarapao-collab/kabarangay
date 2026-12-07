@@ -71,10 +71,13 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
                     style: const TextStyle(color: KbColors.textMuted)),
                 const SizedBox(height: KbSpace.sm),
                 HeaderRow(children: [
-                  const Expanded(flex: 3, child: Text('Document')),
-                  if (wide) const Expanded(flex: 2, child: Text('Resident')),
-                  if (wide) const Expanded(flex: 2, child: Text('Purpose')),
-                  const SizedBox(width: 140, child: Text('Status')),
+                  const Expanded(flex: 3, child: Text('DOCUMENT')),
+                  if (wide) const Expanded(flex: 2, child: Text('RESIDENT')),
+                  if (wide) const Expanded(flex: 2, child: Text('PURPOSE')),
+                  if (wide) const SizedBox(width: 120, child: Text('REQUESTED')),
+                  const SizedBox(width: 140, child: Text('PAYMENT')),
+                  const SizedBox(width: 140, child: Text('STATUS')),
+                  const SizedBox(width: 48),
                 ]),
                 for (final d in items)
                   ListRow(
@@ -105,6 +108,15 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
                             flex: 2,
                             child: Text('${d['purpose']}',
                                 maxLines: 2, overflow: TextOverflow.ellipsis)),
+                      if (wide)
+                        SizedBox(width: 120, child: Text(formatDate(d['createdAt']))),
+                      SizedBox(
+                        width: 140,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: PaymentNote(d['documentType']['requiresPayment'] == true),
+                        ),
+                      ),
                       SizedBox(
                         width: 140,
                         child: Align(
@@ -112,6 +124,17 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
                           child: StatusBadge.document(
                               DocumentRequestStatus.fromCode(d['status'] as String)),
                         ),
+                      ),
+                      SizedBox(
+                        width: 48,
+                        child: _canPrepare(d['status'])
+                            ? IconButton(
+                                tooltip: 'Edit Document',
+                                icon: const Icon(Icons.edit_document, color: KbColors.teal700),
+                                onPressed: () => context
+                                    .go('/admin/documents/${d['referenceNo']}/document'),
+                              )
+                            : null,
                       ),
                     ],
                   ),
@@ -158,6 +181,8 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
                       .whereType<String>()
                       .join(' · ')),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    PaymentNote(t['requiresPayment'] == true),
+                    const SizedBox(width: KbSpace.sm),
                     if (t['isActive'] != true)
                       const StatusBadge(label: 'Hidden', color: KbColors.textMuted),
                     IconButton(
@@ -183,6 +208,7 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
     final req = TextEditingController(text: t?['requirements'] as String?);
     final fee = TextEditingController(text: t?['feeNote'] as String?);
     var active = t?['isActive'] as bool? ?? true;
+    var paid = t?['requiresPayment'] as bool? ?? false;
     String? error;
     final saved = await showDialog<bool>(
       context: context,
@@ -209,6 +235,14 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
                     controller: fee,
                     decoration: const InputDecoration(
                         labelText: 'Fee note (paid at the barangay hall)')),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: paid,
+                  onChanged: (v) => setD(() => paid = v),
+                  title: const Text('Payment required'),
+                  subtitle: const Text(
+                      'Shown as a note only. Residents pay in person at the barangay office.'),
+                ),
                 if (t != null)
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -230,6 +264,7 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
                   'requirements': req.text,
                   'feeNote': fee.text,
                   'isActive': active,
+                  'requiresPayment': paid,
                 };
                 try {
                   if (t == null) {
@@ -291,6 +326,17 @@ class _DocumentDetailPageState extends ConsumerState<DocumentDetailPage> {
             title: 'Request Details',
             child: Column(children: [
               InfoRow('Document', d['documentType']['name'] as String?),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Row(children: [
+                  SizedBox(
+                    width: MediaQuery.sizeOf(context).width < 400 ? 112 : 150,
+                    child: const Text('Payment',
+                        style: TextStyle(color: KbColors.textMuted, fontSize: 14)),
+                  ),
+                  PaymentNote(d['documentType']['requiresPayment'] == true),
+                ]),
+              ),
               InfoRow('Purpose', d['purpose'] as String?),
               for (final e in extra.entries) InfoRow(e.key, '${e.value}'),
               InfoRow('Requested', formatDateTime(d['createdAt'])),
@@ -306,8 +352,11 @@ class _DocumentDetailPageState extends ConsumerState<DocumentDetailPage> {
               InfoRow('Contact number', formatMobile(resident['mobileNumber'])),
             ]),
           );
-          final update = _DocumentUpdateCard(
-              request: d, onUpdated: () => setState(() => _version++));
+          final update = Column(children: [
+            _PreparedDocumentCard(request: d),
+            const SizedBox(height: KbSpace.lg),
+            _DocumentUpdateCard(request: d, onUpdated: () => setState(() => _version++)),
+          ]);
           final history = SectionCard(
             title: 'Status History',
             child: StatusTimeline(
@@ -448,6 +497,51 @@ class _DocumentUpdateCardState extends ConsumerState<_DocumentUpdateCard> {
             label: _next == null ? 'Choose a status' : 'Update to ${_next!.label}',
           ),
         ],
+      ]),
+    );
+  }
+}
+
+bool _canPrepare(Object? status) =>
+    status != DocumentRequestStatus.rejected.code &&
+    status != DocumentRequestStatus.cancelled.code;
+
+/// Edit / preview the document prepared for this request.
+class _PreparedDocumentCard extends StatelessWidget {
+  const _PreparedDocumentCard({required this.request});
+  final Map<String, dynamic> request;
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = request['referenceNo'];
+    final ok = _canPrepare(request['status']);
+    return SectionCard(
+      title: 'Prepared Document',
+      icon: Icons.description_outlined,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(
+          ok
+              ? 'The ${request['documentType']['name']} is generated from its template with '
+                  'this resident\'s details. Edit it if needed, then preview and print.'
+              : 'This request was ${DocumentRequestStatus.fromCode(request['status'] as String).label.toLowerCase()}, '
+                  'so no document is prepared.',
+          style: const TextStyle(color: KbColors.textMuted),
+        ),
+        const SizedBox(height: KbSpace.md),
+        Wrap(spacing: KbSpace.sm, runSpacing: KbSpace.sm, children: [
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+            onPressed: ok ? () => context.go('/admin/documents/$ref/document') : null,
+            icon: const Icon(Icons.edit_document),
+            label: const Text('Edit Document'),
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+            onPressed: ok ? () => context.go('/admin/documents/$ref/document?preview=1') : null,
+            icon: const Icon(Icons.visibility_outlined),
+            label: const Text('Preview Document'),
+          ),
+        ]),
       ]),
     );
   }

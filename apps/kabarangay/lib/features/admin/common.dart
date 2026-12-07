@@ -224,3 +224,21 @@ class HeaderRow extends StatelessWidget {
         ),
       );
 }
+
+/// Informational note on whether a document must be paid for. Payment is
+/// made in person at the barangay office; this is not a button.
+class PaymentNote extends StatelessWidget {
+  const PaymentNote(this.requiresPayment, {super.key});
+  final bool requiresPayment;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: requiresPayment
+            ? 'Paid in person at the barangay office'
+            : 'No payment needed',
+        child: StatusBadge(
+          label: requiresPayment ? 'Payment Required' : 'Free of Charge',
+          color: requiresPayment ? KbColors.warning : KbColors.success,
+        ),
+      );
+}

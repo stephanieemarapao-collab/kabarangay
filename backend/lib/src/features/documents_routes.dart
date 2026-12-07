@@ -8,6 +8,7 @@ import '../auth/auth.dart';
 import '../db.dart';
 import '../http/api.dart';
 import '../services.dart';
+import 'document_templates.dart';
 
 Map<String, Object?> docTypeJson(Row r) => {
       'id': r['id'],
@@ -15,13 +16,18 @@ Map<String, Object?> docTypeJson(Row r) => {
       'description': r['description'],
       'requirements': r['requirements'],
       'feeNote': r['fee_note'],
+      'requiresPayment': r['requires_payment'] == true,
       'isActive': r['is_active'],
     };
 
 Map<String, Object?> requestJson(Row r, {bool admin = false}) => {
       'id': r['id'],
       'referenceNo': r['reference_no'],
-      'documentType': {'id': r['document_type_id'], 'name': r['type_name']},
+      'documentType': {
+        'id': r['document_type_id'],
+        'name': r['type_name'],
+        'requiresPayment': r['requires_payment'] == true,
+      },
       'purpose': r['purpose'],
       'details': r['details'],
       'status': r['status'],
@@ -41,7 +47,8 @@ Map<String, Object?> requestJson(Row r, {bool admin = false}) => {
     };
 
 const _select = '''
-  SELECT d.*, t.name AS type_name, u.full_name AS resident_name, p.purok, p.mobile_number
+  SELECT d.*, t.name AS type_name, t.requires_payment,
+         u.full_name AS resident_name, p.purok, p.mobile_number, p.address_line, p.birth_date
   FROM document_requests d
   JOIN document_types t ON t.id = d.document_type_id
   JOIN users u ON u.id = d.resident_id
@@ -237,6 +244,56 @@ Router adminDocumentRoutes(Db db) => Router()
       }
     });
   })
+  // The prepared document for one request (generated from its template
+  // until an official saves an edited copy).
+  ..get('/<ref>/document', (Request r, String ref) async {
+    requireAdmin(r);
+    final d = await _requestForDocument(db, ref);
+    return json(await _documentJson(db, d));
+  })
+  ..put('/<ref>/document', (Request r, String ref) async {
+    final admin = requireAdmin(r);
+    final b = await readJson(r);
+    final content = validateDocument(b['content']);
+    final d = await _requestForDocument(db, ref);
+    _ensureDocumentEditable(d);
+    final saved = await db.one('''
+      SELECT template_key FROM document_request_documents WHERE document_request_id = @id''',
+        params: {'id': d['id']});
+    final key = saved?['template_key'] as String? ??
+        templateKeyFor(d['type_name'] as String);
+    await db.tx((s) async {
+      await db.query('''
+        INSERT INTO document_request_documents(document_request_id, template_key, content, updated_by)
+        VALUES (@id, @k, @c::jsonb, @a)
+        ON CONFLICT (document_request_id) DO UPDATE
+          SET content = EXCLUDED.content, updated_by = EXCLUDED.updated_by, updated_at = now()''',
+          params: {'id': d['id'], 'k': key, 'c': jsonEncode(content), 'a': admin.id},
+          session: s);
+      await audit(db,
+          actorId: admin.id,
+          action: 'document_edited',
+          entityType: 'document_request',
+          entityId: d['id'] as int,
+          details: {'ref': d['reference_no']},
+          ip: clientIp(r),
+          session: s);
+    });
+    return json(await _documentJson(db, d));
+  })
+  ..post('/<ref>/document/printed', (Request r, String ref) async {
+    final admin = requireAdmin(r);
+    final d = await _requestForDocument(db, ref);
+    _ensureDocumentEditable(d);
+    await audit(db,
+        actorId: admin.id,
+        action: 'document_printed',
+        entityType: 'document_request',
+        entityId: d['id'] as int,
+        details: {'ref': d['reference_no']},
+        ip: clientIp(r));
+    return json({'ok': true});
+  })
   ..patch('/<ref>/status', (Request r, String ref) async {
     final admin = requireAdmin(r);
     final b = await readJson(r);
@@ -326,12 +383,13 @@ Router adminDocumentTypeRoutes(Db db) => Router()
           fields: {'name': 'A document with this name already exists.'});
     }
     final row = await db.one('''
-      INSERT INTO document_types(name, description, requirements, fee_note)
-      VALUES (@n, @d, @r, @f) RETURNING *''', params: {
+      INSERT INTO document_types(name, description, requirements, fee_note, requires_payment)
+      VALUES (@n, @d, @r, @f, @p) RETURNING *''', params: {
       'n': name,
       'd': str(b, 'description'),
       'r': str(b, 'requirements'),
       'f': str(b, 'feeNote'),
+      'p': b['requiresPayment'] == true,
     });
     await audit(db,
         actorId: admin.id,
@@ -349,13 +407,15 @@ Router adminDocumentTypeRoutes(Db db) => Router()
     validate({'name': Validators.lengthBetween(name, 3, 100, 'Name')});
     final row = await db.one('''
       UPDATE document_types SET name = @n, description = @d, requirements = @r,
-        fee_note = @f, is_active = @a, updated_at = now()
+        fee_note = @f, is_active = @a,
+        requires_payment = COALESCE(@p::boolean, requires_payment), updated_at = now()
       WHERE id = @id RETURNING *''', params: {
       'n': name,
       'd': str(b, 'description'),
       'r': str(b, 'requirements'),
       'f': str(b, 'feeNote'),
       'a': b['isActive'] is bool ? b['isActive'] : true,
+      'p': b['requiresPayment'] is bool ? b['requiresPayment'] : null,
       'id': int.parse(id),
     });
     if (row == null) throw ApiError.notFound();
@@ -364,7 +424,73 @@ Router adminDocumentTypeRoutes(Db db) => Router()
         action: 'document_type_updated',
         entityType: 'document_type',
         entityId: row['id'] as int,
-        details: {'name': name, 'isActive': row['is_active']},
+        details: {
+          'name': name,
+          'isActive': row['is_active'],
+          'requiresPayment': row['requires_payment'],
+        },
         ip: clientIp(r));
     return json({'item': docTypeJson(row)});
   });
+
+Future<Row> _requestForDocument(Db db, String ref) async {
+  final d = await db.one('$_select WHERE d.reference_no = @ref',
+      params: {'ref': ref.toUpperCase()});
+  if (d == null) throw ApiError.notFound('Request not found.');
+  return d;
+}
+
+bool _documentEditable(Row d) =>
+    d['status'] != DocumentRequestStatus.rejected.code &&
+    d['status'] != DocumentRequestStatus.cancelled.code;
+
+void _ensureDocumentEditable(Row d) {
+  if (!_documentEditable(d)) {
+    throw ApiError.conflict(
+        'This request was ${DocumentRequestStatus.fromCode(d['status'] as String).label.toLowerCase()}, '
+        'so its document can no longer be prepared or printed.');
+  }
+}
+
+Future<Map<String, Object?>> _documentJson(Db db, Row d) async {
+  final saved = await db.one('''
+    SELECT x.*, u.full_name AS editor FROM document_request_documents x
+    LEFT JOIN users u ON u.id = x.updated_by
+    WHERE x.document_request_id = @id''', params: {'id': d['id']});
+  final key = saved?['template_key'] as String? ?? templateKeyFor(d['type_name'] as String);
+  final pb = await db.one('''
+    SELECT full_name FROM users WHERE role_code = 'punong_barangay' AND is_active
+    ORDER BY id LIMIT 1''');
+  final defaults = defaultDocument(
+    key,
+    TemplateInput(
+      typeName: d['type_name'] as String,
+      referenceNo: d['reference_no'] as String,
+      residentName: d['resident_name'] as String,
+      purpose: d['purpose'] as String,
+      purok: d['purok'] as String?,
+      addressLine: d['address_line'] as String?,
+      birthDate: d['birth_date'] as DateTime?,
+      mobileNumber: d['mobile_number'] as String?,
+      punongBarangay: pb?['full_name'] as String?,
+    ),
+  );
+  final content = saved == null
+      ? defaults
+      : {
+          // Fields added to a template later still get their default.
+          ...defaults,
+          for (final e in (saved['content'] as Map).entries) e.key.toString(): '${e.value}',
+        };
+  return {
+    'request': requestJson(d, admin: true),
+    'templateKey': key,
+    'templateName': templateKeys[key],
+    'content': content,
+    'defaultContent': defaults,
+    'customized': saved != null,
+    'updatedAt': saved?['updated_at'],
+    'updatedBy': saved?['editor'],
+    'editable': _documentEditable(d),
+  };
+}
