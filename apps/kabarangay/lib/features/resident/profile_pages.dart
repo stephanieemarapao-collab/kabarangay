@@ -42,6 +42,7 @@ class ResidentProfilePage extends ConsumerWidget {
           padding: const EdgeInsets.all(KbSpace.md),
           child: Column(children: [
             InfoRow('Contact number', formatMobile(p['mobileNumber'])),
+            InfoRow('Email', user.email ?? 'None (add one to reset a forgotten password)'),
             InfoRow('Purok', p['purok'] as String?),
             InfoRow('Address', p['address'] as String?),
             InfoRow('Birth date', p['birthDate'] == null ? null : formatDate(p['birthDate'])),
@@ -113,6 +114,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   late final _name = TextEditingController(text: _user.fullName);
   late final _mobile = TextEditingController(text: formatMobile(_user.profile['mobileNumber']));
   late final _address = TextEditingController(text: _user.profile['address'] as String?);
+  late final _email = TextEditingController(text: _user.email);
   late String? _purok = _user.profile['purok'] as String?;
   late bool _smsOptIn = _user.profile['smsOptIn'] != false;
   bool _busy = false;
@@ -124,6 +126,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
     _name.dispose();
     _mobile.dispose();
     _address.dispose();
+    _email.dispose();
     super.dispose();
   }
 
@@ -138,6 +141,7 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
       await ref.read(apiClientProvider).patch('/api/auth/me/profile', {
         'fullName': _name.text.trim(),
         'mobileNumber': _mobile.text.trim(),
+        'email': _email.text.trim(),
         'purok': _purok,
         'address': _address.text.trim(),
         if (_user.profile['birthDate'] != null) 'birthDate': _user.profile['birthDate'],
@@ -181,6 +185,17 @@ class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                 LengthLimitingTextInputFormatter(16),
               ],
               validator: (v) => Validators.phMobile(v) ?? _fields['mobileNumber'],
+            ),
+            const FieldLabel('Email (optional)'),
+            TextFormField(
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.email],
+              validator: (v) => Validators.optionalEmail(v) ?? _fields['email'],
+              decoration: const InputDecoration(
+                hintText: 'you@example.com',
+                helperText: 'Needed to reset your password if you forget it.',
+              ),
             ),
             const FieldLabel('Purok'),
             DropdownButtonFormField<String>(

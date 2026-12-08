@@ -26,5 +26,6 @@ Future<void> main() async {
   if (Directory(config.webDir).existsSync()) print('Serving the website from ${config.webDir}');
   print('KaBarangay API on http://localhost:${server.port}'
       '${config.isSmsSimulated ? '  [SMS: SIMULATED]' : '  [SMS: ${config.smsMode}]'}'
+      '${config.isEmailSimulated ? '  [EMAIL: SIMULATED]' : '  [EMAIL: brevo]'}'
       '${config.firebaseServiceAccount == null ? '  [push: off]' : ''}');
 }

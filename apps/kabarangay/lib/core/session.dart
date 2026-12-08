@@ -10,6 +10,7 @@ class AppUser {
       : id = j['id'] as int,
         fullName = j['fullName'] as String,
         username = j['username'] as String?,
+        email = j['email'] as String?,
         role = UserRole.fromCode(j['role'] as String),
         mustChangePassword = j['mustChangePassword'] == true,
         profile = (j['profile'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -19,6 +20,9 @@ class AppUser {
 
   /// Officials only.
   final String? username;
+
+  /// Used for password reset links; optional.
+  final String? email;
   final UserRole role;
   final bool mustChangePassword;
   final Map<String, dynamic> profile;
@@ -113,6 +117,10 @@ class SessionController extends Notifier<SessionState> {
     }
     await _clear(notice: 'You have been signed out.');
   }
+
+  /// Forgets this device's session (the server already ended it, e.g. after a
+  /// password reset) and shows [notice] on the sign-in page.
+  Future<void> endSession(String notice) => _clear(notice: notice);
 
   Future<void> _clear({String? notice}) async {
     _api.token = null;

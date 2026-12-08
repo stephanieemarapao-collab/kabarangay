@@ -49,7 +49,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             const SizedBox(height: KbSpace.xs),
             Text(
                 _forgot
-                    ? 'For residents: get a code by SMS on your registered number.'
+                    ? 'Forgot your password? It happens.'
                     : _tab == 0
                         ? 'Sign in to continue to KaBarangay.'
                         : 'For residents of Barangay San Andres, Panaon.',
@@ -58,12 +58,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             if (_forgot)
               ForgotPasswordForm(
                 onCancel: () => setState(() => _forgot = false),
-                onDone: (mobile, message) => setState(() {
-                  _forgot = false;
-                  _tab = 0;
-                  _prefillUsername = mobile;
-                  _successMessage = message;
-                }),
               )
             else ...[
             _Tabs(

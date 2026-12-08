@@ -34,18 +34,15 @@ const mobiles = {
   'resetme': '0917 555 0005',
 };
 
-/// Records texts instead of sending them, so tests can read reset codes.
-class CapturingGateway implements SmsGateway {
-  final sent = <(String, String)>[];
+/// Records emails instead of sending them, so tests can read reset links.
+class CapturingEmailSender implements EmailSender {
+  final sent = <Email>[];
   @override
-  String get channel => 'android_gateway';
+  bool get simulated => true;
   @override
-  Future<String?> send(String phone, String body) async {
-    sent.add((phone, body));
-    return null;
-  }
+  Future<void> send(Email email) async => sent.add(email);
 
-  String lastCode() => RegExp(r'\d{6}').firstMatch(sent.last.$2)!.group(0)!;
+  String lastToken() => RegExp(r'token=([A-Za-z0-9_\-]+)').firstMatch(sent.last.text)!.group(1)!;
 }
 
 Future<String> register(String name) async {
@@ -534,99 +531,111 @@ void main() async {
               body: {'name': 'Business Clearance', 'feeAmount': 1})).$1, 403);
     });
 
-    test('forgot password: SMS code to the registered number, once, then expired', () async {
+    test('forgot password: emailed link, once, expires, never says if the email exists', () async {
       final normal = handler;
-      final texts = CapturingGateway();
-      handler = buildHandler(config, pool, uploads: uploads, sms: SmsService(Db(pool), texts));
+      final mails = CapturingEmailSender();
+      handler = buildHandler(config, pool, uploads: uploads, email: mails);
       try {
-        final resident = await register('resetme');
         const path = '/api/auth/password-reset';
-        const mobile = '09175550005';
+        const email = 'resetme@example.com';
+        // Email is optional at registration, validated, and unique (any letter case).
+        final (bad, badBody) = await call('POST', '/api/auth/register', body: {
+          'password': 'Passw0rd123', 'fullName': 'Demo Resident bademail', 'purok': 'Purok 1',
+          'mobileNumber': '0917 555 0006', 'email': 'not-an-email'});
+        expect(bad, 422);
+        expect(badBody['fields']['email'], isNotNull);
+        final (rs, rb) = await call('POST', '/api/auth/register', body: {
+          'password': 'Passw0rd123', 'fullName': 'Demo Resident resetme', 'purok': 'Purok 1',
+          'mobileNumber': mobiles['resetme'], 'email': ' ResetMe@Example.com '});
+        expect(rs, 201, reason: '$rb');
+        expect(rb['user']['email'], email);
+        final resident = rb['token'] as String;
+        final (dup, dupBody) = await call('POST', '/api/auth/register', body: {
+          'password': 'Passw0rd123', 'fullName': 'Demo Resident dupemail', 'purok': 'Purok 1',
+          'mobileNumber': '0917 555 0007', 'email': 'RESETME@example.com'});
+        expect(dup, 422);
+        expect(dupBody['fields']['email'], contains('already used'));
+        expect((await call('PATCH', '/api/auth/me/email', token: bob, body: {'email': email})).$1, 422);
 
-        // The same answer for registered and unknown numbers.
-        final (s1, known) = await call('POST', '$path/request', body: {'mobileNumber': mobile});
-        final (s2, unknown) = await call('POST', '$path/request', body: {'mobileNumber': '09179999999'});
+        // The same answer for registered and unknown addresses; the link is only in the email.
+        final (s1, known) = await call('POST', '$path/request', body: {'email': 'RESETME@example.com'});
+        final (s2, unknown) = await call('POST', '$path/request', body: {'email': 'nobody@example.com'});
         expect(s1, 200);
         expect(s2, 200);
         expect(unknown, known);
-        expect(jsonEncode(known), isNot(contains(RegExp(r'\d{6}'))), reason: 'the code is never in the reply');
-        expect(texts.sent.length, 1);
-        expect(texts.sent.single.$1, '+639175550005');
-        final code = texts.lastCode();
-        // Officials' SMS log hides the code.
-        final logged = await pool.execute(
-            Sql.named("SELECT body FROM sms_messages WHERE command = 'password_reset' ORDER BY id DESC LIMIT 1"));
-        expect(logged.single[0], isNot(contains(code)));
-        expect(logged.single[0], contains('******'));
+        expect(mails.sent.length, 1);
+        expect(mails.sent.single.to, email);
+        final token = mails.lastToken();
+        expect(jsonEncode(known), isNot(contains(token)));
+        expect(mails.sent.single.text, isNot(contains('Passw0rd123')));
+        expect((await call('POST', '$path/request', body: {'email': 'nope'})).$1, 422);
 
         // A second request within a minute sends nothing but answers the same.
-        final (_, again) = await call('POST', '$path/request', body: {'mobileNumber': mobile});
-        expect(again, known);
-        expect(texts.sent.length, 1);
+        expect((await call('POST', '$path/request', body: {'email': email})).$2, known);
+        expect(mails.sent.length, 1);
 
-        // Bad input: invalid number, wrong code, weak password. Errors never say whether the number exists.
-        expect((await call('POST', '$path/request', body: {'mobileNumber': '123'})).$1, 422);
-        final wrong = code == '111111' ? '222222' : '111111';
-        final (w, wb) = await call('POST', '$path/confirm',
-            body: {'mobileNumber': mobile, 'code': wrong, 'newPassword': 'Reset2026pass'});
-        expect(w, 422);
-        final (_, ub) = await call('POST', '$path/confirm',
-            body: {'mobileNumber': '09179999999', 'code': wrong, 'newPassword': 'Reset2026pass'});
-        expect(ub['fields']['code'], wb['fields']['code']);
-        final (weak, weakBody) = await call('POST', '$path/confirm',
-            body: {'mobileNumber': mobile, 'code': code, 'newPassword': 'short'});
+        // Link check; weak or bad input is refused.
+        expect((await call('POST', '$path/check', body: {'token': token})).$2['valid'], true);
+        expect((await call('POST', '$path/check', body: {'token': 'x' * 43})).$2['valid'], false);
+        final (weak, weakBody) = await call('POST', '$path/confirm', body: {'token': token, 'newPassword': 'short'});
         expect(weak, 422);
         expect(weakBody['fields']['newPassword'], isNotNull);
+        expect((await call('POST', '$path/confirm', body: {'token': 'x' * 43, 'newPassword': 'Reset2026pass'})).$1, 410);
 
-        // The right code changes the password and signs out every device.
-        final (ok, okBody) = await call('POST', '$path/confirm',
-            body: {'mobileNumber': '0917 555 0005', 'code': code, 'newPassword': 'Reset2026pass'});
+        // The link changes the password and signs out every device.
+        final (ok, okBody) = await call('POST', '$path/confirm', body: {'token': token, 'newPassword': 'Reset2026pass'});
         expect(ok, 200, reason: '$okBody');
+        expect(jsonEncode(okBody), isNot(contains('Reset2026pass')));
         expect((await call('GET', '/api/auth/me', token: resident)).$1, 401);
         expect((await call('POST', '/api/auth/login',
-                body: {'login': mobile, 'password': 'Passw0rd123', 'client': 'app'})).$1, 401);
+                body: {'login': 'Demo Resident resetme', 'password': 'Passw0rd123', 'client': 'app'})).$1, 401);
         final (li, lb) = await call('POST', '/api/auth/login',
             body: {'login': 'Demo Resident resetme', 'password': 'Reset2026pass', 'client': 'app'});
         expect(li, 200, reason: '$lb');
-        final row = await pool.execute(Sql.named('''SELECT u.password_hash, p.mobile_verified_at
-            FROM users u JOIN resident_profiles p ON p.user_id = u.id WHERE p.mobile_number = '+639175550005' '''));
+        final signedIn = lb['token'] as String;
+        final row = await pool.execute(Sql.named("SELECT password_hash FROM users WHERE email = '$email'"));
         expect(row.single[0], isNot(contains('Reset2026pass')), reason: 'stored hashed');
-        expect(row.single[1], isNotNull, reason: 'the code proved the number');
 
-        // The code works only once.
-        expect((await call('POST', '$path/confirm',
-                body: {'mobileNumber': mobile, 'code': code, 'newPassword': 'Another2026x'})).$1, 422);
+        // The link works only once.
+        expect((await call('POST', '$path/check', body: {'token': token})).$2['valid'], false);
+        expect((await call('POST', '$path/confirm', body: {'token': token, 'newPassword': 'Another2026x'})).$1, 410);
 
-        // Five wrong tries lock a code, even if the right one comes next.
-        await pool.execute(Sql.named('''UPDATE phone_verifications SET created_at = created_at - interval '2 minutes'
-            WHERE purpose = 'password_reset' '''));
-        await call('POST', '$path/request', body: {'mobileNumber': mobile});
-        expect(texts.sent.length, 2);
-        final code2 = texts.lastCode();
-        final bad2 = code2 == '111111' ? '222222' : '111111';
-        for (var i = 0; i < 5; i++) {
-          await call('POST', '$path/confirm', body: {'mobileNumber': mobile, 'code': bad2, 'newPassword': 'Another2026x'});
+        // An expired link is refused.
+        Future<String> freshLink() async {
+          await pool.execute(Sql.named("UPDATE password_resets SET created_at = created_at - interval '2 minutes'"));
+          await call('POST', '$path/request', body: {'email': email});
+          return mails.lastToken();
         }
-        expect((await call('POST', '$path/confirm',
-                body: {'mobileNumber': mobile, 'code': code2, 'newPassword': 'Another2026x'})).$1, 422);
+        final t2 = await freshLink();
+        expect(mails.sent.length, 2);
+        await pool.execute(Sql.named("UPDATE password_resets SET expires_at = now() - interval '1 second'"));
+        expect((await call('POST', '$path/confirm', body: {'token': t2, 'newPassword': 'Another2026x'})).$1, 410);
 
-        // An expired code is refused.
-        await pool.execute(Sql.named('''UPDATE phone_verifications SET created_at = created_at - interval '2 minutes'
-            WHERE purpose = 'password_reset' '''));
-        await call('POST', '$path/request', body: {'mobileNumber': mobile});
-        final code3 = texts.lastCode();
-        await pool.execute(Sql.named('''UPDATE phone_verifications SET expires_at = now() - interval '1 second'
-            WHERE purpose = 'password_reset' '''));
-        expect((await call('POST', '$path/confirm',
-                body: {'mobileNumber': mobile, 'code': code3, 'newPassword': 'Another2026x'})).$1, 422);
+        // A newer link replaces the older one.
+        final t3 = await freshLink();
+        final t4 = await freshLink();
+        expect((await call('POST', '$path/check', body: {'token': t3})).$2['valid'], false);
+        expect((await call('POST', '$path/check', body: {'token': t4})).$2['valid'], true);
 
-        // Officials have no registered mobile: nothing is sent for them.
-        final before = texts.sent.length;
-        await call('POST', '$path/request', body: {'mobileNumber': '09170000099'});
-        expect(texts.sent.length, before);
-        // Keep later tests independent: they count verified numbers for SMS news.
-        await pool.execute(Sql.named(
-            "UPDATE resident_profiles SET mobile_verified_at = NULL WHERE mobile_number = '+639175550005'"));
+        // Changing the account's email cancels links sent to the old one.
+        final (ch, chBody) = await call('PATCH', '/api/auth/me/email', token: signedIn, body: {'email': 'new@example.com'});
+        expect(ch, 200, reason: '$chBody');
+        expect(chBody['user']['email'], 'new@example.com');
+        expect((await call('POST', '$path/confirm', body: {'token': t4, 'newPassword': 'Another2026x'})).$1, 410);
+        // Removing it is allowed; then nothing is sent.
+        expect((await call('PATCH', '/api/auth/me/email', token: signedIn, body: {'email': ''})).$2['user']['email'],
+            isNull);
+        final before = mails.sent.length;
+        await pool.execute(Sql.named("UPDATE password_resets SET created_at = created_at - interval '2 minutes'"));
+        await call('POST', '$path/request', body: {'email': 'new@example.com'});
+        expect(mails.sent.length, before);
+
+        // Officials can add an email and use the same flow.
+        final (oe, oeBody) = await call('PATCH', '/api/auth/me/email', token: admin, body: {'email': 'captain@example.com'});
+        expect(oe, 200, reason: '$oeBody');
+        await call('POST', '$path/request', body: {'email': 'captain@example.com'});
+        expect(mails.sent.last.to, 'captain@example.com');
+        await call('PATCH', '/api/auth/me/email', token: admin, body: {'email': ''});
       } finally {
         handler = normal;
       }

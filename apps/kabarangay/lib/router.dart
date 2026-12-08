@@ -19,6 +19,7 @@ import 'features/admin/templates_page.dart';
 import 'features/admin/residents_page.dart';
 import 'features/auth/change_password_form.dart';
 import 'features/auth/login_page.dart';
+import 'features/auth/reset_password_page.dart';
 import 'features/resident/announcement_pages.dart';
 import 'features/resident/concern_pages.dart';
 import 'features/resident/document_pages.dart';
@@ -42,6 +43,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final s = ref.read(sessionProvider);
       final loc = state.matchedLocation;
+      // Opened from the emailed link: works signed in or out.
+      if (loc == '/reset-password') return null;
       if (s.restoring) return loc == '/' ? null : '/';
       final u = s.user;
       if (u == null) return loc == '/login' ? null : '/login';
@@ -57,6 +60,9 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/', builder: (_, _) => const _Splash()),
       GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
+      GoRoute(
+          path: '/reset-password',
+          builder: (_, s) => ResetPasswordPage(token: s.uri.queryParameters['token'] ?? '')),
       GoRoute(
           path: '/change-password',
           builder: (_, _) => const ForcedPasswordChangePage()),
