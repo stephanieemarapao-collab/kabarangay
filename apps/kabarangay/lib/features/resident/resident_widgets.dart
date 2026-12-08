@@ -158,11 +158,12 @@ StepTracker documentTracker(DocumentRequestStatus s) {
     DocumentRequestStatus.submitted,
     DocumentRequestStatus.underReview,
     DocumentRequestStatus.processing,
+    DocumentRequestStatus.printing,
     DocumentRequestStatus.readyForPickup,
     DocumentRequestStatus.claimed,
   ];
   return StepTracker(
-    steps: const ['Submitted', 'Review', 'Processing', 'Ready', 'Claimed'],
+    steps: const ['Pending', 'Review', 'Processing', 'Printing', 'Ready', 'Completed'],
     current: path.indexOf(s),
     stoppedLabel: '${s.label}: ${s.explanation}',
   );

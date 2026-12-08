@@ -13,6 +13,7 @@ import 'features/announcements_routes.dart';
 import 'features/auth_routes.dart';
 import 'features/concerns_routes.dart';
 import 'features/documents_routes.dart';
+import 'features/templates_routes.dart';
 import 'features/notifications_routes.dart';
 import 'features/sms_routes.dart';
 import 'sms/sms.dart';
@@ -61,6 +62,7 @@ Handler buildHandler(AppConfig config, Pool<void>? pool,
       ..mount('/api/admin/concerns', adminConcernRoutes(db).call)
       ..mount('/api/admin/document-requests', adminDocumentRoutes(db).call)
       ..mount('/api/admin/document-types', adminDocumentTypeRoutes(db).call)
+      ..mount('/api/admin/document-templates', adminDocumentTemplateRoutes(db).call)
       ..mount('/api/admin/announcements', adminAnnouncementRoutes(db, texts).call)
       ..mount('/api/admin', adminRoutes(db).call);
   }
@@ -103,7 +105,9 @@ Middleware _securityHeaders() => (inner) => (req) async {
       final res = await inner(req);
       return res.change(headers: {
         'x-content-type-options': 'nosniff',
-        'x-frame-options': 'DENY',
+        // SAMEORIGIN: the site shows its own document editor in a frame;
+        // other sites still cannot frame it.
+        'x-frame-options': 'SAMEORIGIN',
         'strict-transport-security': 'max-age=31536000',
         'referrer-policy': 'no-referrer',
         'cache-control': res.headers['cache-control'] ?? 'no-store',

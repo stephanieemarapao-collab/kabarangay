@@ -47,7 +47,7 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
             FilterDropdown(
               label: 'Status',
               value: _status,
-              options: {for (final s in DocumentRequestStatus.values) s.code: s.label},
+              options: {for (final s in DocumentRequestStatus.workflow) s.code: s.label},
               onChanged: (v) => setState(() {
                 _status = v;
                 _page = 1;
@@ -447,9 +447,7 @@ class _DocumentUpdateCardState extends ConsumerState<_DocumentUpdateCard> {
   @override
   Widget build(BuildContext context) {
     final current = DocumentRequestStatus.fromCode(widget.request['status'] as String);
-    // Officials cannot cancel; only the resident can.
-    final options =
-        current.next.where((s) => s != DocumentRequestStatus.cancelled).toList();
+    final options = current.next;
     return SectionCard(
       title: 'Update Status',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -485,8 +483,8 @@ class _DocumentUpdateCardState extends ConsumerState<_DocumentUpdateCard> {
             const Padding(
               padding: EdgeInsets.only(bottom: KbSpace.sm),
               child: Text(
-                'The resident will be told to claim it in person at the barangay hall. '
-                'Any fee is paid there; documents are not issued electronically.',
+                'The resident will see: “Your requested document is ready for pickup. '
+                'Please visit the Barangay Office to claim your document.”',
                 style: TextStyle(color: KbColors.textMuted, fontSize: 13),
               ),
             ),
@@ -521,8 +519,9 @@ class _PreparedDocumentCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(
           ok
-              ? 'The ${request['documentType']['name']} is generated from its template with '
-                  'this resident\'s details. Edit it if needed, then preview and print.'
+              ? 'The ${request['documentType']['name']} is generated from its template '
+                  '(Document Templates) with this resident\'s details. Edit it if needed, '
+                  'then preview and print.'
               : 'This request was ${DocumentRequestStatus.fromCode(request['status'] as String).label.toLowerCase()}, '
                   'so no document is prepared.',
           style: const TextStyle(color: KbColors.textMuted),
@@ -539,7 +538,7 @@ class _PreparedDocumentCard extends StatelessWidget {
             style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
             onPressed: ok ? () => context.go('/admin/documents/$ref/document?preview=1') : null,
             icon: const Icon(Icons.visibility_outlined),
-            label: const Text('Preview Document'),
+            label: const Text('Preview & Print'),
           ),
         ]),
       ]),

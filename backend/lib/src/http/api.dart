@@ -51,13 +51,15 @@ Object? _encode(Object? v) {
 
 const _maxJsonBytes = 64 * 1024;
 
-Future<Map<String, dynamic>> readJson(Request r) async {
+/// Reads a JSON object body. [maxBytes] is raised only for the few endpoints
+/// that carry documents (templates and prepared pages).
+Future<Map<String, dynamic>> readJson(Request r, {int maxBytes = _maxJsonBytes}) async {
   final len = r.contentLength;
-  if (len != null && len > _maxJsonBytes) {
+  if (len != null && len > maxBytes) {
     throw ApiError(413, 'Request is too large.');
   }
   final text = await r.readAsString();
-  if (text.length > _maxJsonBytes) throw ApiError(413, 'Request is too large.');
+  if (text.length > maxBytes) throw ApiError(413, 'Request is too large.');
   if (text.isEmpty) return {};
   try {
     final v = jsonDecode(text);

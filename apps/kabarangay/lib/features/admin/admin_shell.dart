@@ -24,6 +24,7 @@ const _sections = [
   ('SERVICES', [
     _NavItem('/admin/concerns', Icons.report_outlined, Icons.report_rounded, 'Manage Concerns'),
     _NavItem('/admin/documents', Icons.description_outlined, Icons.description_rounded, 'Document Requests'),
+    _NavItem('/admin/templates', Icons.article_outlined, Icons.article_rounded, 'Document Templates'),
     _NavItem('/admin/announcements', Icons.campaign_outlined, Icons.campaign_rounded, 'Announcements'),
   ]),
   ('COMMUNITY', [

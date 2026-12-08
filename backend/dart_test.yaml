@@ -1,0 +1,2 @@
+# The integration tests talk to a remote test database; allow for slow round trips.
+timeout: 3x

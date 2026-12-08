@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_ui/shared_ui.dart';
 
+import 'core/popup_routes.dart';
 import 'core/session.dart';
 import 'features/admin/account_page.dart';
 import 'features/admin/activity_logs_page.dart';
@@ -12,6 +13,7 @@ import 'features/admin/concerns_page.dart';
 import 'features/admin/dashboard_page.dart';
 import 'features/admin/document_editor_page.dart';
 import 'features/admin/documents_page.dart';
+import 'features/admin/templates_page.dart';
 import 'features/admin/residents_page.dart';
 import 'features/auth/change_password_form.dart';
 import 'features/auth/login_page.dart';
@@ -33,6 +35,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   return GoRouter(
     initialLocation: '/',
+    observers: [PopupRouteTracker()],
     refreshListenable: refresh,
     redirect: (context, state) {
       final s = ref.read(sessionProvider);
@@ -57,6 +60,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           builder: (_, _) => const ForcedPasswordChangePage()),
       // Resident portal: tabs inside the bottom-navigation shell.
       ShellRoute(
+        observers: [PopupRouteTracker()],
         builder: (context, state, child) =>
             ResidentShell(location: state.uri.path, child: child),
         routes: [
@@ -83,6 +87,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/profile/edit', builder: (_, _) => const EditProfilePage()),
       GoRoute(path: '/profile/password', builder: (_, _) => const ResidentPasswordPage()),
       ShellRoute(
+        observers: [PopupRouteTracker()],
         builder: (context, state, child) =>
             AdminShell(location: state.uri.path, child: child),
         routes: [
@@ -100,6 +105,10 @@ final routerProvider = Provider<GoRouter>((ref) {
               builder: (_, s) => DocumentEditorPage(
                   reference: s.pathParameters['ref']!,
                   openPreview: s.uri.queryParameters['preview'] == '1')),
+          GoRoute(path: '/admin/templates', builder: (_, _) => const TemplatesPage()),
+          GoRoute(
+              path: '/admin/templates/:id',
+              builder: (_, s) => TemplateEditorPage(typeId: int.tryParse(s.pathParameters['id']!) ?? 0)),
           GoRoute(
               path: '/admin/announcements',
               builder: (_, _) => const AnnouncementsPage()),

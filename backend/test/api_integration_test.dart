@@ -241,20 +241,32 @@ void main() async {
       expect(ref, startsWith('DR-'));
       expect((await call('GET', '/api/document-requests/$ref', token: bob)).$1, 404);
 
-      for (final st in ['under_review', 'processing', 'ready_for_pickup']) {
+      for (final st in ['under_review', 'processing', 'printing', 'ready_for_pickup']) {
         expect((await call('PATCH', '/api/admin/document-requests/$ref/status',
                 token: admin, body: {'status': st})).$1, 200);
       }
       final (_, d) = await call('GET', '/api/document-requests/$ref', token: alice);
-      expect(d['request']['pickup']['instructions'], contains('in person'));
-      expect((await call('POST', '/api/document-requests/$ref/cancel', token: alice)).$1, 409);
+      expect(d['request']['status'], 'ready_for_pickup');
+      expect(d['request']['statusExplanation'],
+          'Your requested document is ready for pickup. Please visit the Barangay Office to claim your document.');
+      expect(d['request']['pickup']['message'], contains('ready for pickup'));
+      expect(d['request'].containsKey('html'), isFalse);
+      final (_, notes) = await call('GET', '/api/notifications', token: alice);
+      expect(jsonEncode(notes), contains('Please visit the Barangay Office to claim your document.'));
+      // Residents cannot open the prepared document.
+      expect((await call('GET', '/api/admin/document-requests/$ref/document', token: alice)).$1, 403);
+      // Residents can only follow their request; they cannot change its status.
+      expect((await call('POST', '/api/document-requests/$ref/cancel', token: alice)).$1, 404);
       expect((await call('PATCH', '/api/admin/document-requests/$ref/status',
               token: admin, body: {'status': 'claimed'})).$1, 200);
 
       final (_, b2) = await call('POST', '/api/document-requests', token: bob,
           body: {'documentTypeId': typeId, 'purpose': 'Scholarship (sample)'});
       final ref2 = b2['request']['referenceNo'];
-      expect((await call('POST', '/api/document-requests/$ref2/cancel', token: bob)).$1, 200);
+      expect((await call('POST', '/api/document-requests/$ref2/cancel', token: bob)).$1, 404);
+      // Printing sits between Processing and Ready for Pickup.
+      expect((await call('PATCH', '/api/admin/document-requests/$ref2/status',
+              token: admin, body: {'status': 'printing'})).$1, 409);
     });
 
     test('announcements: drafts hidden until published', () async {
@@ -329,88 +341,119 @@ void main() async {
           containsAll(['concern_status_changed', 'login_success', 'announcement_published']));
     });
 
-    test('prepared documents: templates, payment note, edit, isolation, print log', () async {
+    test('templates: upload, edit, fill, per-request edits, delete', () async {
       final (_, types) = await call('GET', '/api/admin/document-types', token: admin);
       final byName = {for (final t in types['items'] as List) t['name']: t};
       expect(byName['Barangay Clearance']['requiresPayment'], isTrue);
       expect(byName['Certificate of Indigency']['requiresPayment'], isFalse);
+      final clearance = byName['Barangay Clearance']['id'];
+      final indigency = byName['Certificate of Indigency']['id'];
 
-      Future<String> request(String token, String type, String purpose) async {
+      // Every type starts with its built-in format.
+      final (_, list) = await call('GET', '/api/admin/document-templates', token: admin);
+      expect((list['items'] as List).every((t) => t['source'] == 'builtin'), isTrue);
+      final (_, t1) = await call('GET', '/api/admin/document-templates/$clearance', token: admin);
+      expect(t1['html'], contains('data-kb-field="residentNameUpper"'));
+      expect((t1['fields'] as List).map((f) => f['key']), contains('purpose'));
+
+      Future<String> request(String token, int typeId, String purpose) async {
         final (s, b) = await call('POST', '/api/document-requests', token: token,
-            body: {'documentTypeId': byName[type]['id'], 'purpose': purpose});
+            body: {'documentTypeId': typeId, 'purpose': purpose});
         expect(s, 201, reason: '$b');
         return b['request']['referenceNo'] as String;
       }
 
-      final r1 = await request(alice, 'Barangay Clearance', 'Employment (sample)');
-      final r2 = await request(bob, 'Barangay Clearance', 'Bank account (sample)');
-      final r3 = await request(alice, 'Certificate of Indigency', 'Medical assistance (sample)');
+      final r1 = await request(alice, clearance, 'Employment (sample)');
+      final r2 = await request(bob, clearance, 'Bank account (sample)');
+      final r3 = await request(alice, indigency, 'Medical assistance (sample)');
 
-      final (_, list) = await call('GET', '/api/admin/document-requests', token: admin);
-      final row = (list['items'] as List).firstWhere((d) => d['referenceNo'] == r1);
-      expect(row['documentType']['requiresPayment'], isTrue);
-
-      // Generated from the template with the real request data.
+      // Generated from the built-in template with the real data.
       final (s1, d1) = await call('GET', '/api/admin/document-requests/$r1/document', token: admin);
       expect(s1, 200, reason: '$d1');
-      expect(d1['templateKey'], 'clearance');
+      expect(d1['templateSource'], 'builtin');
       expect(d1['customized'], isFalse);
-      expect(d1['content']['residentName'], 'DEMO RESIDENT ALICE');
-      expect(d1['content']['purpose'], 'Employment (sample)');
-      expect(d1['content']['signatoryName'], 'DEMO PUNONG BARANGAY');
-      expect(d1['content']['title'], 'BARANGAY CLEARANCE');
+      expect(d1['html'], allOf(contains('DEMO RESIDENT ALICE'), contains('Employment (sample)'),
+          contains('DEMO PUNONG BARANGAY'), contains('BARANGAY CLEARANCE'), isNot(contains('kb-field'))));
       final (_, d3) = await call('GET', '/api/admin/document-requests/$r3/document', token: admin);
-      expect(d3['templateKey'], 'indigency');
-      expect(d3['content']['body'], isNot(d1['content']['body']));
+      expect(d3['html'], contains('CERTIFICATE OF INDIGENCY'));
 
-      // Edit and save one request's document.
-      final edited = {
-        ...(d1['content'] as Map).cast<String, Object?>(),
-        'body': 'Edited body for {name}.',
-        'signatoryName': 'HON. EDITED SIGNATORY',
-        'paperSize': 'a4',
-      };
-      final (s2, d2) = await call('PUT', '/api/admin/document-requests/$r1/document',
-          token: admin, body: {'content': edited});
-      expect(s2, 200, reason: '$d2');
-      expect(d2['customized'], isTrue);
-      expect(d2['content']['body'], 'Edited body for {name}.');
-      expect(d2['defaultContent']['body'], isNot('Edited body for {name}.'));
-      final (_, again) = await call('GET', '/api/admin/document-requests/$r1/document', token: admin);
-      expect(again['content']['signatoryName'], 'HON. EDITED SIGNATORY');
-      expect(again['content']['paperSize'], 'a4');
-      // Other residents' documents and the template are untouched.
-      final (_, other) = await call('GET', '/api/admin/document-requests/$r2/document', token: admin);
-      expect(other['customized'], isFalse);
-      expect(other['content']['signatoryName'], 'DEMO PUNONG BARANGAY');
+      // Upload a Word template (with the HTML the editor made from it).
+      final fakeDocx = [0x50, 0x4B, 3, 4, ...List.filled(40, 0), ...utf8.encode('word/document.xml')];
+      final uploaded = '<style>.x{color:red}</style><section><h1>CLEARANCE FROM WORD</h1>'
+          '<p>Name: <span class="kb-field" data-kb-field="residentName" contenteditable="false">Resident Name</span>'
+          ' Purpose: {{ Purpose }}</p><script>alert(1)</script><img src="x" onerror="alert(2)"></section>';
+      var (s2, b2) = await call('PUT', '/api/admin/document-templates/$clearance', token: admin, body: {
+        'html': uploaded,
+        'file': {'name': 'clearance.docx', 'data': base64Encode(fakeDocx)},
+      });
+      expect(s2, 200, reason: '$b2');
+      final (_, t2) = await call('GET', '/api/admin/document-templates/$clearance', token: admin);
+      expect(t2['source'], 'upload');
+      expect(t2['fileName'], 'clearance.docx');
+      expect(t2['html'], allOf(contains('CLEARANCE FROM WORD'), isNot(contains('<script')),
+          isNot(contains('onerror'))));
+      final file = await handler(Request('GET',
+          Uri.parse('http://localhost/api/admin/document-templates/$clearance/file'),
+          headers: {'authorization': 'Bearer $admin'}));
+      expect(file.statusCode, 200);
+      expect((await file.read().expand((b) => b).toList()).length, fakeDocx.length);
 
-      // Validation.
-      final (s4, b4) = await call('PUT', '/api/admin/document-requests/$r1/document',
-          token: admin, body: {'content': {...edited, 'paperSize': 'tabloid', 'hack': 'x'}});
-      expect(s4, 422);
-      expect(jsonEncode(b4), allOf(contains('paperSize'), contains('hack')));
+      // Not a Word file: refused.
+      (s2, b2) = await call('PUT', '/api/admin/document-templates/$indigency', token: admin, body: {
+        'html': '<p>x</p>',
+        'file': {'name': 'virus.docx', 'data': base64Encode(utf8.encode('MZ not a zip'))},
+      });
+      expect(s2, 422);
+      expect(jsonEncode(b2), contains('not a valid Word'));
+
+      // New documents use the uploaded template, filled in.
+      final (_, d2) = await call('GET', '/api/admin/document-requests/$r2/document', token: admin);
+      expect(d2['templateSource'], 'upload');
+      expect(d2['html'], allOf(contains('Name: Demo Resident bob'), contains('Purpose: Bank account (sample)')));
+
+      // Edit and save one request's document; others and the template are untouched.
+      final (s4, b4) = await call('PUT', '/api/admin/document-requests/$r2/document',
+          token: admin, body: {'html': '${d2['html']}<p>EDITED FOR BOB</p>'});
+      expect(s4, 200, reason: '$b4');
+      expect(b4['customized'], isTrue);
+      final (_, again) = await call('GET', '/api/admin/document-requests/$r2/document', token: admin);
+      expect(again['html'], contains('EDITED FOR BOB'));
+      expect(again['generatedHtml'], isNot(contains('EDITED FOR BOB')));
+      final (_, other) = await call('GET', '/api/admin/document-requests/$r1/document', token: admin);
+      expect(other['html'], isNot(contains('EDITED FOR BOB')));
+      final (_, t3) = await call('GET', '/api/admin/document-templates/$clearance', token: admin);
+      expect(t3['html'], isNot(contains('EDITED FOR BOB')));
 
       // Printing is logged.
-      expect((await call('POST', '/api/admin/document-requests/$r1/document/printed',
-          token: admin)).$1, 200);
+      expect((await call('POST', '/api/admin/document-requests/$r2/document/printed', token: admin)).$1, 200);
       final (_, logs) = await call('GET', '/api/admin/activity-logs', token: admin);
-      expect(jsonEncode(logs), contains('document_printed'));
+      expect(jsonEncode(logs), allOf(contains('document_printed'), contains('document_template_uploaded')));
 
-      // Residents cannot reach it; cancelled requests cannot be edited.
-      expect((await call('GET', '/api/admin/document-requests/$r1/document', token: alice)).$1, 403);
-      expect((await call('POST', '/api/document-requests/$r2/cancel', token: bob)).$1, 200);
-      expect((await call('PUT', '/api/admin/document-requests/$r2/document',
-          token: admin, body: {'content': other['content']})).$1, 409);
+      // Residents have no access to templates or prepared documents.
+      for (final (m, path) in [
+        ('GET', '/api/admin/document-templates'),
+        ('GET', '/api/admin/document-templates/$clearance'),
+        ('PUT', '/api/admin/document-templates/$clearance'),
+        ('DELETE', '/api/admin/document-templates/$clearance'),
+        ('GET', '/api/admin/document-templates/$clearance/file'),
+        ('GET', '/api/admin/document-requests/$r1/document'),
+        ('PUT', '/api/admin/document-requests/$r1/document'),
+      ]) {
+        expect((await call(m, path, token: alice, body: {})).$1, 403, reason: '$m $path');
+      }
 
-      // Payment flag can be changed by officials.
-      final ind = byName['Certificate of Indigency'];
-      final (s5, b5) = await call('PATCH', '/api/admin/document-types/${ind['id']}',
-          token: admin, body: {'name': ind['name'], 'requiresPayment': true, 'isActive': true});
-      expect(s5, 200, reason: '$b5');
-      expect(b5['item']['requiresPayment'], isTrue);
-      await call('PATCH', '/api/admin/document-types/${ind['id']}',
-          token: admin, body: {'name': ind['name'], 'requiresPayment': false, 'isActive': true});
-    });
+      // Rejected requests are locked.
+      await call('PATCH', '/api/admin/document-requests/$r3/status',
+          token: admin, body: {'status': 'rejected', 'remarks': 'Sample rejection'});
+      expect((await call('PUT', '/api/admin/document-requests/$r3/document',
+          token: admin, body: {'html': '<p>x</p>'})).$1, 409);
+
+      // Delete the template: back to the built-in format.
+      expect((await call('DELETE', '/api/admin/document-templates/$clearance', token: admin)).$1, 200);
+      final (_, t4) = await call('GET', '/api/admin/document-templates/$clearance', token: admin);
+      expect(t4['source'], 'builtin');
+      expect((await call('DELETE', '/api/admin/document-templates/$clearance', token: admin)).$1, 404);
+    }, timeout: const Timeout(Duration(minutes: 3)));
 
     test('password reset by official, then forced change', () async {
       final (_, list) = await call('GET', '/api/admin/residents?q=bob', token: admin);
@@ -660,7 +703,7 @@ void main() async {
         'documentTypeId': (types['items'] as List).first['id'], 'purpose': 'Sample SMS test',
       });
       final dr = d['request']['referenceNo'] as String;
-      expect(await text(erinPhone, 'DOCSTATUS $dr'), contains('Submitted'));
+      expect(await text(erinPhone, 'DOCSTATUS $dr'), contains('Pending'));
       for (final st in ['under_review', 'processing', 'ready_for_pickup']) {
         await call('PATCH', '/api/admin/document-requests/$dr/status', token: admin, body: {'status': st});
       }
@@ -710,7 +753,6 @@ void main() async {
         ('GET', '/api/concerns'), ('POST', '/api/concerns'),
         ('GET', '/api/concerns/CN-2026-000001'),
         ('GET', '/api/document-requests'), ('POST', '/api/document-requests'),
-        ('POST', '/api/document-requests/DR-2026-000001/cancel'),
         ('PATCH', '/api/auth/me/profile'),
         ('POST', '/api/auth/me/phone/send-code'), ('POST', '/api/auth/me/phone/verify'),
       ];
@@ -734,6 +776,9 @@ void main() async {
         ('GET', '/api/admin/document-requests/DR-2026-000001/document'),
         ('PUT', '/api/admin/document-requests/DR-2026-000001/document'),
         ('POST', '/api/admin/document-requests/DR-2026-000001/document/printed'),
+        ('GET', '/api/admin/document-templates'), ('GET', '/api/admin/document-templates/1'),
+        ('PUT', '/api/admin/document-templates/1'), ('DELETE', '/api/admin/document-templates/1'),
+        ('GET', '/api/admin/document-templates/1/file'),
         ('GET', '/api/admin/document-types'), ('POST', '/api/admin/document-types'),
         ('GET', '/api/admin/announcements'), ('POST', '/api/admin/announcements'),
         ('POST', '/api/admin/announcements/1/publish'),

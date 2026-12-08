@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,7 +14,11 @@ import '../auth/form_bits.dart';
 import 'concern_pages.dart' show showSubmitted;
 import 'resident_widgets.dart';
 
-/// My Document Requests tab.
+/// How often an open request list or request page checks for updates.
+const _refreshEvery = Duration(seconds: 30);
+
+/// My Document Requests tab: each request with its date and current status.
+/// Refreshes on its own so a status change from the barangay shows up.
 class MyDocumentsPage extends ConsumerStatefulWidget {
   const MyDocumentsPage({super.key});
 
@@ -21,114 +27,134 @@ class MyDocumentsPage extends ConsumerStatefulWidget {
 }
 
 class _MyDocumentsPageState extends ConsumerState<MyDocumentsPage> {
-  int _version = 0;
+  List<Map<String, dynamic>>? _items;
+  Object? _error;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(_refreshEvery, (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await ref.read(apiClientProvider).get('/api/document-requests?pageSize=50');
+      if (!mounted) return;
+      setState(() {
+        _items = (data['items'] as List).cast<Map<String, dynamic>>();
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted && _items == null) setState(() => _error = e);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final api = ref.read(apiClientProvider);
+    final items = _items;
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: KbColors.info,
         foregroundColor: Colors.white,
         onPressed: () async {
           await context.push('/documents/new');
-          if (mounted) setState(() => _version++);
+          _load();
         },
         icon: const Icon(Icons.add),
         label: const Text('Request a Document'),
       ),
       body: ResidentBody(
-        onRefresh: () async => setState(() => _version++),
+        onRefresh: _load,
         children: [
-          Text(
-            'My Document Requests',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
+          Text('My Document Requests', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 4),
           const Text(
-            'Documents are printed and signed at the barangay hall. You will be told when '
-            'yours is ready to claim. Any fee is paid upon pickup.',
+            'See the status of each request here. You will be notified when your document '
+            'is ready for pickup at the Barangay Office.',
             style: TextStyle(color: KbColors.textMuted),
           ),
           const SizedBox(height: KbSpace.md),
-          Loader<Map<String, dynamic>>(
-            key: ValueKey(_version),
-            load: () => api.get('/api/document-requests?pageSize=50'),
-            builder: (context, data, reload) {
-              final items = (data['items'] as List)
-                  .cast<Map<String, dynamic>>();
-              if (items.isEmpty) {
-                return const Card(
-                  child: EmptyState(
-                    icon: Icons.description_outlined,
-                    message: 'You have not requested any documents yet.',
-                  ),
-                );
-              }
-              return Column(
-                children: [
-                  for (final d in items)
-                    TapCard(
-                      onTap: () async {
-                        await context.push('/documents/${d['referenceNo']}');
-                        if (mounted) setState(() => _version++);
-                      },
-                      color: d['status'] == 'ready_for_pickup'
-                          ? const Color(0xFFECFDF5)
-                          : null,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${d['documentType']['name']}',
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              StatusBadge.document(
-                                DocumentRequestStatus.fromCode(
-                                  d['status'] as String,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${d['referenceNo']} · ${formatDate(d['createdAt'])}',
-                            style: const TextStyle(
-                              color: KbColors.textMuted,
-                              fontSize: 13,
-                            ),
-                          ),
-                          if (d['status'] == 'ready_for_pickup')
-                            const Padding(
-                              padding: EdgeInsets.only(top: 6),
-                              child: Text(
-                                'Ready! Claim it at the barangay hall.',
-                                style: TextStyle(
-                                  color: KbColors.success,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 72),
-                ],
-              );
-            },
-          ),
+          if (items == null && _error != null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(KbSpace.md),
+                child: Column(children: [
+                  const KbAlert(message: 'Could not load your requests.'),
+                  OutlinedButton(onPressed: _load, child: const Text('Try again')),
+                ]),
+              ),
+            )
+          else if (items == null)
+            const SkeletonList()
+          else if (items.isEmpty)
+            const Card(
+              child: EmptyState(
+                icon: Icons.description_outlined,
+                message: 'You have not requested any documents yet.',
+              ),
+            )
+          else ...[
+            for (final d in items) _RequestCard(d, onReturn: _load),
+            const SizedBox(height: 72),
+          ],
         ],
       ),
     );
   }
 }
+
+class _RequestCard extends StatelessWidget {
+  const _RequestCard(this.d, {required this.onReturn});
+  final Map<String, dynamic> d;
+  final VoidCallback onReturn;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = DocumentRequestStatus.fromCode(d['status'] as String);
+    final ready = status == DocumentRequestStatus.readyForPickup;
+    const muted = TextStyle(color: KbColors.textMuted, fontSize: 13);
+    return TapCard(
+      onTap: () async {
+        await context.push('/documents/${d['referenceNo']}');
+        onReturn();
+      },
+      color: ready ? const Color(0xFFECFDF5) : null,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text('${d['documentType']['name']}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          ),
+          StatusBadge.document(status),
+        ]),
+        const SizedBox(height: 6),
+        Text('Date Requested: ${formatDate(d['createdAt'])}', style: muted),
+        Text('Status: ${status.label}', style: muted),
+        Text('Reference: ${d['referenceNo']}', style: muted),
+        if (ready)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              readyForPickupMessage,
+              style: TextStyle(color: KbColors.success, fontWeight: FontWeight.w700),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// Shown to residents when their document is ready.
+const readyForPickupMessage =
+    'Your requested document is ready for pickup. Please visit the Barangay Office to claim your document.';
 
 /// Request a Document: pick a document, give the purpose, submit.
 class RequestDocumentPage extends ConsumerStatefulWidget {
@@ -324,124 +350,128 @@ class _RequestDocumentPageState extends ConsumerState<RequestDocumentPage> {
   }
 }
 
-/// Document request details and tracking.
-class DocumentTrackingPage extends ConsumerWidget {
+/// Document request details and status (view only; the barangay updates it).
+class DocumentTrackingPage extends ConsumerStatefulWidget {
   const DocumentTrackingPage({super.key, required this.reference});
   final String reference;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final api = ref.read(apiClientProvider);
-    return Scaffold(
-      appBar: residentAppBar(reference),
-      body: Loader<Map<String, dynamic>>(
-        load: () async =>
-            (await api.get('/api/document-requests/$reference'))['request']
-                as Map<String, dynamic>,
-        builder: (context, d, reload) {
-          final status = DocumentRequestStatus.fromCode(d['status'] as String);
-          final pickup = d['pickup'] as Map<String, dynamic>?;
-          final extra =
-              (d['details'] as Map?)?.cast<String, dynamic>() ?? const {};
-          return ResidentBody(
-            onRefresh: () async => reload(),
-            children: [
-              Card(
+  ConsumerState<DocumentTrackingPage> createState() => _DocumentTrackingPageState();
+}
+
+class _DocumentTrackingPageState extends ConsumerState<DocumentTrackingPage> {
+  Map<String, dynamic>? _d;
+  Object? _error;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(_refreshEvery, (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await ref.read(apiClientProvider).get('/api/document-requests/${widget.reference}');
+      if (!mounted) return;
+      setState(() {
+        _d = r['request'] as Map<String, dynamic>;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted && _d == null) setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    if (d == null) {
+      return Scaffold(
+        appBar: residentAppBar(widget.reference),
+        body: _error == null
+            ? const Center(child: CircularProgressIndicator())
+            : Center(
                 child: Padding(
-                  padding: const EdgeInsets.all(KbSpace.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${d['documentType']['name']}',
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          StatusBadge.document(status),
-                        ],
-                      ),
-                      const SizedBox(height: KbSpace.md),
-                      documentTracker(status),
-                      const SizedBox(height: KbSpace.md),
-                      Text(
-                        status.explanation,
-                        style: const TextStyle(fontSize: 15),
-                      ),
-                    ],
+                  padding: const EdgeInsets.all(KbSpace.lg),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    KbAlert(
+                        message: _error is ApiException
+                            ? (_error as ApiException).message
+                            : 'Could not load this request.'),
+                    OutlinedButton(onPressed: _load, child: const Text('Try again')),
+                  ]),
+                ),
+              ),
+      );
+    }
+    final status = DocumentRequestStatus.fromCode(d['status'] as String);
+    final pickup = d['pickup'] as Map<String, dynamic>?;
+    final extra = (d['details'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return Scaffold(
+      appBar: residentAppBar(widget.reference),
+      body: ResidentBody(
+        onRefresh: _load,
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(KbSpace.md),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  Expanded(
+                    child: Text('${d['documentType']['name']}',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                   ),
-                ),
-              ),
-              if (pickup != null) ...[
+                  StatusBadge.document(status),
+                ]),
+                const SizedBox(height: 4),
+                Text('Date Requested: ${formatDate(d['createdAt'])}',
+                    style: const TextStyle(color: KbColors.textMuted)),
                 const SizedBox(height: KbSpace.md),
-                KbAlert(
-                  message: pickup['instructions'] as String,
-                  color: KbColors.success,
-                  icon: Icons.inventory_2_outlined,
-                ),
-              ],
-              const SizedBox(height: KbSpace.md),
-              SectionCard(
-                title: 'Updates from the barangay',
-                child: StatusTimeline(
-                  history: d['history'] as List,
-                  labelOf: (code) => DocumentRequestStatus.fromCode(code).label,
-                ),
-              ),
-              const SizedBox(height: KbSpace.md),
-              SectionCard(
-                title: 'Details',
-                child: Column(
-                  children: [
-                    InfoRow('Reference', '${d['referenceNo']}'),
-                    InfoRow('Purpose', d['purpose'] as String?),
-                    for (final e in extra.entries) InfoRow(e.key, '${e.value}'),
-                    InfoRow('Requested', formatDateTime(d['createdAt'])),
-                  ],
-                ),
-              ),
-              if (status == DocumentRequestStatus.submitted) ...[
+                documentTracker(status),
                 const SizedBox(height: KbSpace.md),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: KbColors.error,
-                    minimumSize: const Size.fromHeight(52),
-                  ),
-                  onPressed: () async {
-                    final ok = await confirm(
-                      context,
-                      title: 'Cancel this request?',
-                      message: 'The barangay will not process it. You can request again later.',
-                      action: 'Cancel request',
-                      danger: true,
-                    );
-                    if (!ok) return;
-                    try {
-                      await api.post(
-                        '/api/document-requests/$reference/cancel',
-                      );
-                      if (context.mounted) {
-                        showMessage(context, 'Request cancelled.');
-                      }
-                      reload();
-                    } on ApiException catch (e) {
-                      if (context.mounted) {
-                        showMessage(context, e.message, error: true);
-                      }
-                    }
-                  },
-                  icon: const Icon(Icons.cancel_outlined),
-                  label: const Text('Cancel request'),
-                ),
-              ],
-            ],
-          );
-        },
+                Text('Status: ${status.label}',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(status.explanation, style: const TextStyle(fontSize: 15)),
+              ]),
+            ),
+          ),
+          if (pickup != null) ...[
+            const SizedBox(height: KbSpace.md),
+            KbAlert(
+              message: '${pickup['message'] ?? readyForPickupMessage}\n${pickup['instructions'] ?? ''}'.trim(),
+              color: KbColors.success,
+              icon: Icons.inventory_2_outlined,
+            ),
+          ],
+          const SizedBox(height: KbSpace.md),
+          SectionCard(
+            title: 'Updates from the barangay',
+            child: StatusTimeline(
+              history: d['history'] as List,
+              labelOf: (code) => DocumentRequestStatus.fromCode(code).label,
+            ),
+          ),
+          const SizedBox(height: KbSpace.md),
+          SectionCard(
+            title: 'Details',
+            child: Column(children: [
+              InfoRow('Document', '${d['documentType']['name']}'),
+              InfoRow('Reference', '${d['referenceNo']}'),
+              InfoRow('Purpose', d['purpose'] as String?),
+              for (final e in extra.entries) InfoRow(e.key, '${e.value}'),
+              InfoRow('Date Requested', formatDateTime(d['createdAt'])),
+            ]),
+          ),
+        ],
       ),
     );
   }

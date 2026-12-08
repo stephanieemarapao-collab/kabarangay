@@ -99,6 +99,7 @@ class StatusBadge extends StatelessWidget {
         DocumentRequestStatus.submitted => KbColors.textMuted,
         DocumentRequestStatus.underReview => KbColors.info,
         DocumentRequestStatus.processing => KbColors.warning,
+        DocumentRequestStatus.printing => KbColors.info,
         DocumentRequestStatus.readyForPickup => KbColors.teal700,
         DocumentRequestStatus.claimed => KbColors.success,
         DocumentRequestStatus.rejected => KbColors.error,

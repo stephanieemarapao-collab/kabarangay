@@ -66,6 +66,8 @@ class ApiClient {
   Future<Map<String, dynamic>> put(String path, Map<String, Object?> body) =>
       _send('PUT', path, body);
 
+  Future<Map<String, dynamic>> delete(String path) => _send('DELETE', path);
+
   /// Uploads raw bytes (e.g. a concern photo). The server checks the real type.
   Future<Map<String, dynamic>> postBytes(String path, List<int> bytes, String contentType) async {
     final req = http.Request('POST', Uri.parse('$baseUrl$path'))

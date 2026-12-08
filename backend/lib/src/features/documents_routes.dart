@@ -167,36 +167,18 @@ Router residentDocumentRoutes(Db db) => Router()
         'pickup': _pickup(d),
       }
     });
-  })
-  ..post('/<ref>/cancel', (Request r, String ref) async {
-    final u = requireResident(r);
-    await db.tx((s) async {
-      final d = await db.one('''
-        SELECT id, status FROM document_requests
-        WHERE reference_no = @ref AND resident_id = @u FOR UPDATE''',
-          params: {'ref': ref.toUpperCase(), 'u': u.id}, session: s);
-      if (d == null) throw ApiError.notFound('Request not found.');
-      if (d['status'] != DocumentRequestStatus.submitted.code) {
-        throw ApiError.conflict(
-            'Only requests that are not yet being reviewed can be cancelled.');
-      }
-      await db.query('''UPDATE document_requests SET status = 'cancelled',
-          updated_at = now() WHERE id = @id''', params: {'id': d['id']}, session: s);
-      await db.query('''
-        INSERT INTO document_request_status_history(document_request_id, from_status, to_status, remarks, actor_id)
-        VALUES (@id, 'submitted', 'cancelled', 'Cancelled by resident.', @u)''',
-          params: {'id': d['id'], 'u': u.id}, session: s);
-    });
-    return json({'ok': true});
   });
+
+const readyForPickupMessage =
+    'Your requested document is ready for pickup. Please visit the Barangay Office to claim your document.';
 
 Map<String, Object?>? _pickup(Row d) =>
     d['status'] == DocumentRequestStatus.readyForPickup.code
         ? {
+            'message': readyForPickupMessage,
             'instructions':
-                'Claim your document in person at the Barangay San Andres hall during office hours. '
-                    'Bring a valid ID and your reference number ${d['reference_no']}. '
-                    'Any applicable fee is paid at the hall. Documents are not issued electronically.',
+                'Bring a valid ID and your reference number ${d['reference_no']}. '
+                    'Any applicable fee is paid at the barangay office. Documents are not issued electronically.',
           }
         : null;
 
@@ -246,6 +228,8 @@ Router adminDocumentRoutes(Db db) => Router()
   })
   // The prepared document for one request (generated from its template
   // until an official saves an edited copy).
+  // The prepared document for one request: generated from its type's
+  // template until an official saves an edited copy.
   ..get('/<ref>/document', (Request r, String ref) async {
     requireAdmin(r);
     final d = await _requestForDocument(db, ref);
@@ -253,22 +237,23 @@ Router adminDocumentRoutes(Db db) => Router()
   })
   ..put('/<ref>/document', (Request r, String ref) async {
     final admin = requireAdmin(r);
-    final b = await readJson(r);
-    final content = validateDocument(b['content']);
+    final b = await readJson(r, maxBytes: maxDocumentBytes);
+    final html = _documentHtml(b['html']);
     final d = await _requestForDocument(db, ref);
     _ensureDocumentEditable(d);
-    final saved = await db.one('''
-      SELECT template_key FROM document_request_documents WHERE document_request_id = @id''',
-        params: {'id': d['id']});
-    final key = saved?['template_key'] as String? ??
-        templateKeyFor(d['type_name'] as String);
     await db.tx((s) async {
       await db.query('''
-        INSERT INTO document_request_documents(document_request_id, template_key, content, updated_by)
-        VALUES (@id, @k, @c::jsonb, @a)
+        INSERT INTO document_request_documents(document_request_id, template_key, html, updated_by)
+        VALUES (@id, @k, @h, @a)
         ON CONFLICT (document_request_id) DO UPDATE
-          SET content = EXCLUDED.content, updated_by = EXCLUDED.updated_by, updated_at = now()''',
-          params: {'id': d['id'], 'k': key, 'c': jsonEncode(content), 'a': admin.id},
+          SET html = EXCLUDED.html, content = NULL, updated_by = EXCLUDED.updated_by,
+              updated_at = now()''',
+          params: {
+            'id': d['id'],
+            'k': templateKeyFor(d['type_name'] as String),
+            'h': html,
+            'a': admin.id
+          },
           session: s);
       await audit(db,
           actorId: admin.id,
@@ -340,7 +325,7 @@ Router adminDocumentRoutes(Db db) => Router()
           kind: 'document_status',
           title: ready ? 'Ready for pickup' : 'Request ${to.label}',
           body: ready
-              ? 'Your ${d['type_name']} (${d['reference_no']}) is ready. Claim it at the barangay hall with a valid ID.'
+              ? '$readyForPickupMessage (${d['type_name']}, ${d['reference_no']})'
               : 'Your ${d['type_name']} request ${d['reference_no']} is now ${to.label}.'
                   '${remarks == null ? '' : ' Remarks: $remarks'}',
           targetRef: d['reference_no'] as String,
@@ -452,18 +437,43 @@ void _ensureDocumentEditable(Row d) {
   }
 }
 
+/// Largest template or prepared page accepted (embedded pictures included).
+const maxDocumentBytes = 20 * 1024 * 1024;
+
+String _documentHtml(Object? v) {
+  if (v is! String || v.trim().isEmpty) {
+    throw ApiError(422, 'Please correct the highlighted fields.',
+        fields: {'html': 'The document is empty.'});
+  }
+  return sanitizeDocumentHtml(v);
+}
+
+/// The template page for a document type: its saved template, or the
+/// built-in format. Returns (html, source) where source is upload/custom/builtin.
+Future<(String, String)> templateFor(Db db, int typeId, String typeName) async {
+  final t = await db.one('''
+    SELECT html, source_file IS NOT NULL AS has_file FROM document_templates
+    WHERE document_type_id = @id''', params: {'id': typeId});
+  if (t == null) return (builtInTemplateHtml(templateKeyFor(typeName), typeName), 'builtin');
+  return (t['html'] as String, t['has_file'] == true ? 'upload' : 'custom');
+}
+
 Future<Map<String, Object?>> _documentJson(Db db, Row d) async {
   final saved = await db.one('''
-    SELECT x.*, u.full_name AS editor FROM document_request_documents x
+    SELECT x.html, x.updated_at, u.full_name AS editor FROM document_request_documents x
     LEFT JOIN users u ON u.id = x.updated_by
-    WHERE x.document_request_id = @id''', params: {'id': d['id']});
-  final key = saved?['template_key'] as String? ?? templateKeyFor(d['type_name'] as String);
-  final pb = await db.one('''
-    SELECT full_name FROM users WHERE role_code = 'punong_barangay' AND is_active
-    ORDER BY id LIMIT 1''');
-  final defaults = defaultDocument(
-    key,
-    TemplateInput(
+    WHERE x.document_request_id = @id AND x.html IS NOT NULL''', params: {'id': d['id']});
+  final officials = await db.query('''
+    SELECT DISTINCT ON (role_code) role_code, full_name FROM users
+    WHERE role_code IN ('punong_barangay', 'secretary') AND is_active
+    ORDER BY role_code, id''');
+  String? official(String role) =>
+      officials.where((o) => o['role_code'] == role).firstOrNull?['full_name'] as String?;
+  final (template, source) =
+      await templateFor(db, d['document_type_id'] as int, d['type_name'] as String);
+  final generated = fillTemplate(
+    template,
+    fieldValues(
       typeName: d['type_name'] as String,
       referenceNo: d['reference_no'] as String,
       residentName: d['resident_name'] as String,
@@ -472,22 +482,15 @@ Future<Map<String, Object?>> _documentJson(Db db, Row d) async {
       addressLine: d['address_line'] as String?,
       birthDate: d['birth_date'] as DateTime?,
       mobileNumber: d['mobile_number'] as String?,
-      punongBarangay: pb?['full_name'] as String?,
+      punongBarangay: official('punong_barangay'),
+      secretary: official('secretary'),
     ),
   );
-  final content = saved == null
-      ? defaults
-      : {
-          // Fields added to a template later still get their default.
-          ...defaults,
-          for (final e in (saved['content'] as Map).entries) e.key.toString(): '${e.value}',
-        };
   return {
     'request': requestJson(d, admin: true),
-    'templateKey': key,
-    'templateName': templateKeys[key],
-    'content': content,
-    'defaultContent': defaults,
+    'templateSource': source,
+    'html': saved?['html'] ?? generated,
+    'generatedHtml': generated,
     'customized': saved != null,
     'updatedAt': saved?['updated_at'],
     'updatedBy': saved?['editor'],

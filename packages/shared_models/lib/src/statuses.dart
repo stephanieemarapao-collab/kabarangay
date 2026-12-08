@@ -32,17 +32,22 @@ enum ConcernStatus {
       orElse: () => throw ArgumentError.value(code, 'code'));
 }
 
+/// Document request progress. Codes are stored in the database; the labels
+/// are what residents and officials see ('submitted' shows as "Pending",
+/// 'claimed' as "Completed").
 enum DocumentRequestStatus {
-  submitted('submitted', 'Submitted',
-      'Your request was received and is waiting to be reviewed.'),
+  submitted('submitted', 'Pending', 'Your request has been received.'),
   underReview('under_review', 'Under Review',
-      'The barangay secretary is checking your details.'),
-  processing('processing', 'Processing', 'Your document is being prepared.'),
+      'The barangay is checking your request.'),
+  processing('processing', 'Processing',
+      'Your requested document is being prepared.'),
+  printing('printing', 'Printing', 'Your document is currently being printed.'),
   readyForPickup('ready_for_pickup', 'Ready for Pickup',
-      'Claim your document in person at the barangay hall. Any fee is paid upon pickup.'),
-  claimed('claimed', 'Claimed', 'You have claimed this document.'),
+      'Your requested document is ready for pickup. Please visit the Barangay Office to claim your document.'),
+  claimed('claimed', 'Completed', 'You have already claimed your document.'),
   rejected('rejected', 'Rejected',
-      'The request could not be processed. See the remarks for the reason.'),
+      'Your request was not approved. See the remarks for the reason.'),
+  /// Older requests only: residents can no longer cancel.
   cancelled('cancelled', 'Cancelled', 'This request was cancelled.');
 
   const DocumentRequestStatus(this.code, this.label, this.explanation);
@@ -52,13 +57,20 @@ enum DocumentRequestStatus {
 
   bool get isFinal => this == claimed || this == rejected || this == cancelled;
 
+  /// Allowed next statuses for an official's update.
   List<DocumentRequestStatus> get next => switch (this) {
-        submitted => const [underReview, rejected, cancelled],
+        submitted => const [underReview, processing, rejected],
         underReview => const [processing, rejected],
-        processing => const [readyForPickup, rejected],
+        processing => const [printing, readyForPickup, rejected],
+        printing => const [readyForPickup, processing],
         readyForPickup => const [claimed],
         claimed || rejected || cancelled => const [],
       };
+
+  /// Statuses officials can choose from (cancelled is history only).
+  static const workflow = [
+    submitted, underReview, processing, printing, readyForPickup, claimed, rejected,
+  ];
 
   static DocumentRequestStatus fromCode(String code) => values.firstWhere(
       (s) => s.code == code,

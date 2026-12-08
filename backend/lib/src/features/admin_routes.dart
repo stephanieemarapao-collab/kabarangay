@@ -17,7 +17,7 @@ Router adminRoutes(Db db) => Router()
         (SELECT count(*) FROM users WHERE role_code = 'resident') AS residents,
         (SELECT count(*) FROM concerns) AS concerns,
         (SELECT count(*) FROM concerns WHERE status IN ('submitted','under_review','in_progress')) AS pending_concerns,
-        (SELECT count(*) FROM document_requests WHERE status IN ('submitted','under_review','processing')) AS pending_documents,
+        (SELECT count(*) FROM document_requests WHERE status IN ('submitted','under_review','processing','printing')) AS pending_documents,
         (SELECT count(*) FROM document_requests WHERE status = 'ready_for_pickup') AS ready_for_pickup,
         (SELECT count(*) FROM announcements WHERE status = 'published') AS published_announcements,
         (SELECT count(*) FROM concerns WHERE created_at >= date_trunc('day', now())) AS concerns_today,

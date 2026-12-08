@@ -8,3 +8,4 @@ export 'src/statuses.dart';
 export 'src/reference_number.dart';
 export 'src/validators.dart';
 export 'src/sms_command.dart';
+export 'src/document_templates.dart';
