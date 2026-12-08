@@ -14,6 +14,9 @@ import 'admin_shell.dart';
 import 'common.dart';
 import 'document_frame.dart';
 
+/// Width of the Payment column: fits "Payment Required · ₱20.00".
+const double _paymentColumn = 200;
+
 /// Document Requests: incoming requests, plus the list of available documents.
 class DocumentsPage extends ConsumerStatefulWidget {
   const DocumentsPage({super.key});
@@ -78,7 +81,7 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
                   if (wide) const Expanded(flex: 2, child: Text('RESIDENT')),
                   if (wide) const Expanded(flex: 2, child: Text('PURPOSE')),
                   if (wide) const SizedBox(width: 120, child: Text('REQUESTED')),
-                  const SizedBox(width: 140, child: Text('PAYMENT')),
+                  const SizedBox(width: _paymentColumn, child: Text('PAYMENT')),
                   const SizedBox(width: 140, child: Text('STATUS')),
                   const SizedBox(width: 48),
                 ]),
@@ -114,8 +117,10 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
                       if (wide)
                         SizedBox(width: 120, child: Text(formatDate(d['createdAt']))),
                       SizedBox(
-                        width: 140,
-                        child: Align(
+                        width: _paymentColumn,
+                        // A long fee shrinks the badge instead of covering Status.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: PaymentNote(d['documentType']['requiresPayment'] == true, amount: d['documentType']['feeAmount']),
                         ),

@@ -105,7 +105,7 @@ class _TemplatesPageState extends ConsumerState<TemplatesPage> {
               HeaderRow(children: [
                 const Expanded(flex: 3, child: Text('DOCUMENT TYPE')),
                 if (wide) const Expanded(flex: 3, child: Text('TEMPLATE')),
-                if (wide) const SizedBox(width: 150, child: Text('PAYMENT')),
+                if (wide) const SizedBox(width: 200, child: Text('PAYMENT')),
                 const SizedBox(width: 96),
               ]),
               for (final t in items) _row(context, t, wide),
@@ -151,8 +151,10 @@ class _TemplatesPageState extends ConsumerState<TemplatesPage> {
         if (wide) Expanded(flex: 3, child: info),
         if (wide)
           SizedBox(
-              width: 150,
-              child: Align(
+              width: 200,
+              // A long fee shrinks the badge instead of covering the buttons.
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: PaymentNote(type['requiresPayment'] == true, amount: type['feeAmount']))),
         SizedBox(
