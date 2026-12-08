@@ -64,22 +64,6 @@ class AppConfig {
   /// Secret in the webhook URL the gateway phone calls for incoming texts.
   String? get smsWebhookToken => _opt('SMS_WEBHOOK_TOKEN');
 
-  /// Email for password reset links. `brevo` sends through Brevo's web API
-  /// (Render's free plan blocks SMTP); anything else only prints the email
-  /// in the server log (simulation).
-  String get emailMode => _get('EMAIL_MODE', 'simulated');
-  String? get brevoApiKey => _opt('BREVO_API_KEY');
-
-  /// Sender address (verified in Brevo) and name.
-  String? get emailFrom => _opt('EMAIL_FROM');
-  String get emailFromName => _get('EMAIL_FROM_NAME', 'KaBarangay');
-  bool get isEmailSimulated => !(emailMode == 'brevo' && brevoApiKey != null && emailFrom != null);
-
-  /// The website's address, for links in emails. Render sets
-  /// RENDER_EXTERNAL_URL itself; never taken from the request.
-  String get appUrl =>
-      (_opt('APP_URL') ?? _opt('RENDER_EXTERNAL_URL') ?? 'http://localhost:5000').replaceAll(RegExp(r'/+$'), '');
-
   /// Path to the Firebase service-account JSON; enables push notifications.
   String? get firebaseServiceAccount => _opt('FIREBASE_SERVICE_ACCOUNT');
 

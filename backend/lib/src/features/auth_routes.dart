@@ -8,7 +8,7 @@ import '../http/api.dart';
 import '../services.dart';
 
 const _userSql = '''
-  SELECT u.id, u.username, u.full_name, u.email, u.role_code, u.must_change_password, u.created_at,
+  SELECT u.id, u.username, u.full_name, u.role_code, u.must_change_password, u.created_at,
          p.purok, p.address_line, p.birth_date, p.mobile_number,
          p.mobile_verified_at, p.sms_opt_in
   FROM users u LEFT JOIN resident_profiles p ON p.user_id = u.id
@@ -18,7 +18,6 @@ Map<String, Object?> userJson(Row r) => {
       'id': r['id'],
       'fullName': r['full_name'],
       if (r['username'] != null) 'username': r['username'],
-      'email': r['email'],
       'role': r['role_code'],
       'mustChangePassword': r['must_change_password'],
       'createdAt': r['created_at'],
@@ -53,11 +52,9 @@ Router authRoutes(Db db) => Router()
     final fullName = str(b, 'fullName');
     final purok = str(b, 'purok');
     final mobileRaw = str(b, 'mobileNumber');
-    final email = str(b, 'email');
     validate({
       'fullName': Validators.fullName(fullName),
       'mobileNumber': Validators.phMobile(mobileRaw),
-      'email': Validators.optionalEmail(email),
       'purok': Validators.purok(purok),
       'password': Validators.password(password),
     });
@@ -69,11 +66,10 @@ Router authRoutes(Db db) => Router()
     final user = await db.tx((s) async {
       final key = await ensureNameFree(db, s, fullName!);
       await _ensureMobileFree(db, s, mobile);
-      await _ensureEmailFree(db, s, Validators.normalizeEmail(email));
       final u = await db.one('''
-        INSERT INTO users(name_key, password_hash, role_code, full_name, email)
-        VALUES (@k, @p, 'resident', @n, @e) RETURNING id''',
-          params: {'k': key, 'p': hashPassword(password!), 'n': fullName, 'e': Validators.normalizeEmail(email)},
+        INSERT INTO users(name_key, password_hash, role_code, full_name)
+        VALUES (@k, @p, 'resident', @n) RETURNING id''',
+          params: {'k': key, 'p': hashPassword(password!), 'n': fullName},
           session: s);
       final id = u!['id'] as int;
       await db.query('''
@@ -225,14 +221,10 @@ Router authRoutes(Db db) => Router()
     final fullName = str(b, 'fullName');
     final purok = str(b, 'purok');
     final mobileRaw = str(b, 'mobileNumber');
-    // Older app versions do not send an email: leave it as it is.
-    final hasEmail = b.containsKey('email');
-    final email = Validators.normalizeEmail(str(b, 'email'));
     validate({
       'fullName': Validators.fullName(fullName),
       'purok': Validators.purok(purok),
       'mobileNumber': Validators.phMobile(mobileRaw),
-      'email': Validators.optionalEmail(email),
     });
     final mobile = Validators.normalizePhMobile(mobileRaw)!;
     final birth = _birthDate(str(b, 'birthDate'));
@@ -240,11 +232,9 @@ Router authRoutes(Db db) => Router()
     final user = await db.tx((s) async {
       final key = await ensureNameFree(db, s, fullName!, exceptUserId: u.id);
       await _ensureMobileFree(db, s, mobile, exceptUserId: u.id);
-      if (hasEmail) await _ensureEmailFree(db, s, email, exceptUserId: u.id);
       await db.query('''UPDATE users SET full_name = @n, name_key = @k,
-          email = CASE WHEN @he::boolean THEN @e ELSE email END,
           updated_at = now() WHERE id = @id''',
-          params: {'n': fullName, 'k': key, 'he': hasEmail, 'e': email, 'id': u.id}, session: s);
+          params: {'n': fullName, 'k': key, 'id': u.id}, session: s);
       // Changing the number removes its SMS verification.
       await db.query('''
         UPDATE resident_profiles SET purok = @purok, address_line = @addr,
@@ -260,22 +250,6 @@ Router authRoutes(Db db) => Router()
         'm': mobile,
         'id': u.id,
       }, session: s);
-      return db.one(_userSql, params: {'id': u.id}, session: s);
-    });
-    return json({'user': userJson(user!)});
-  })
-  // ------------------------------------------------------ own email address
-  // Residents and officials: the address for password reset links.
-  ..patch('/me/email', (Request r) async {
-    final u = requireUser(r);
-    final email = Validators.normalizeEmail(str(await readJson(r), 'email'));
-    validate({'email': Validators.optionalEmail(email)});
-    final user = await db.tx((s) async {
-      await _ensureEmailFree(db, s, email, exceptUserId: u.id);
-      await db.query('UPDATE users SET email = @e, updated_at = now() WHERE id = @id',
-          params: {'e': email, 'id': u.id}, session: s);
-      await audit(db,
-          actorId: u.id, action: email == null ? 'email_removed' : 'email_changed', ip: clientIp(r), session: s);
       return db.one(_userSql, params: {'id': u.id}, session: s);
     });
     return json({'user': userJson(user!)});
@@ -313,18 +287,6 @@ Future<void> _createSession(
 
 /// One account per mobile number: it is the resident's sign-in ID and the
 /// number SMS Mode recognizes.
-/// One account per email address (ignoring case).
-Future<void> _ensureEmailFree(Db db, dynamic s, String? email, {int? exceptUserId}) async {
-  if (email == null) return;
-  final taken = await db.one('''
-    SELECT 1 FROM users WHERE lower(email) = lower(@e) AND id IS DISTINCT FROM @except''',
-      params: {'e': email, 'except': exceptUserId}, session: s);
-  if (taken != null) {
-    throw ApiError(422, 'Please correct the highlighted fields.',
-        fields: {'email': 'This email is already used by another account.'});
-  }
-}
-
 Future<void> _ensureMobileFree(Db db, dynamic s, String mobile,
     {int? exceptUserId}) async {
   final taken = await db.one('''

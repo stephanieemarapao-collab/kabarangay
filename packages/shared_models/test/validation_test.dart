@@ -131,15 +131,4 @@ void main() {
       expect(DocumentRequestStatus.submitted.next, isNot(contains(DocumentRequestStatus.claimed)));
     });
   });
-
-  test('email addresses', () {
-    expect(Validators.optionalEmail(''), isNull);
-    expect(Validators.optionalEmail(' Juan@Gmail.com '), isNull);
-    expect(Validators.normalizeEmail(' Juan@Gmail.com '), 'juan@gmail.com');
-    for (final bad in ['juan', 'juan@', '@gmail.com', 'juan@gmail', 'ju an@gmail.com']) {
-      expect(Validators.optionalEmail(bad), isNotNull, reason: bad);
-    }
-    expect(Validators.email(''), isNotNull);
-    expect(Validators.email('juan@gmail.com'), isNull);
-  });
 }

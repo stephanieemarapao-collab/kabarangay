@@ -113,66 +113,6 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     showMessage(context, 'Account created. They sign in with username "$created".');
   }
 
-  Future<void> _editEmail(String? current) async {
-    final email = TextEditingController(text: current);
-    String? error;
-    var busy = false;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, setD) => AlertDialog(
-          title: const Text('My email'),
-          content: SizedBox(
-            width: 440,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(
-                controller: email,
-                autofocus: true,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
-                decoration: InputDecoration(
-                  labelText: 'Email (optional)',
-                  hintText: 'you@example.com',
-                  helperText: 'Used only to email you a link if you forget your password.',
-                  helperMaxLines: 2,
-                  errorText: error,
-                  errorMaxLines: 2,
-                ),
-              ),
-            ]),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-            FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
-              onPressed: busy
-                  ? null
-                  : () async {
-                final local = Validators.optionalEmail(email.text);
-                setD(() => error = local);
-                if (local != null) return;
-                setD(() => busy = true);
-                try {
-                  await ref.read(apiClientProvider).patch('/api/auth/me/email', {'email': email.text.trim()});
-                  if (c.mounted) Navigator.pop(c, true);
-                } on ApiException catch (e) {
-                  setD(() => error = e.fields['email'] ?? e.message);
-                } finally {
-                  if (c.mounted) setD(() => busy = false);
-                }
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-    email.dispose();
-    if (saved != true || !mounted) return;
-    await ref.read(sessionProvider.notifier).refresh();
-    if (mounted) showMessage(context, 'Email saved.');
-  }
-
   Future<void> _toggleOfficial(Map<String, dynamic> o) async {
     final active = o['isActive'] == true;
     final ok = await confirm(context,
@@ -213,19 +153,10 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         InfoRow('Full name', user.fullName),
         InfoRow('Username', user.username),
         InfoRow('Role', user.role.label),
-        Row(children: [
-          Expanded(child: InfoRow('Email', user.email ?? 'None')),
-          TextButton.icon(
-            onPressed: () => _editEmail(user.email),
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            label: Text(user.email == null ? 'Add' : 'Change'),
-          ),
-        ]),
         const Padding(
           padding: EdgeInsets.only(top: 8),
           child: Text(
-            'You sign in with your username. To change it, ask the Punong Barangay. '
-            'Add an email so you can reset a forgotten password yourself.',
+            'You sign in with your username. To change it, ask the Punong Barangay.',
             style: TextStyle(color: KbColors.textMuted, fontSize: 13),
           ),
         ),

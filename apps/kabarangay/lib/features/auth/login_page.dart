@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_ui/shared_ui.dart';
 
-import 'forgot_password_form.dart';
 import 'register_form.dart';
 import 'sign_in_form.dart';
 
@@ -17,7 +16,6 @@ class LoginPage extends ConsumerStatefulWidget {
 
 class _LoginPageState extends ConsumerState<LoginPage> {
   int _tab = 0; // 0 = Sign In, 1 = Register
-  bool _forgot = false;
   String? _successMessage;
   String? _prefillUsername;
 
@@ -39,27 +37,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-                _forgot
-                    ? 'Reset your password'
-                    : _tab == 0
-                        ? 'Welcome back'
-                        : 'Create your account',
+            Text(_tab == 0 ? 'Welcome back' : 'Create your account',
                 style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: KbSpace.xs),
             Text(
-                _forgot
-                    ? 'Forgot your password? It happens.'
-                    : _tab == 0
-                        ? 'Sign in to continue to KaBarangay.'
-                        : 'For residents of Barangay San Andres, Panaon.',
+                _tab == 0
+                    ? 'Sign in to continue to KaBarangay.'
+                    : 'For residents of Barangay San Andres, Panaon.',
                 style: const TextStyle(color: KbColors.textMuted, fontSize: 15)),
             const SizedBox(height: KbSpace.lg),
-            if (_forgot)
-              ForgotPasswordForm(
-                onCancel: () => setState(() => _forgot = false),
-              )
-            else ...[
             _Tabs(
               selected: _tab,
               onChanged: (i) => setState(() {
@@ -76,14 +62,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       key: ValueKey('in-$_prefillUsername'),
                       initialUsername: _prefillUsername,
                       successMessage: _successMessage,
-                      onForgotPassword: () => setState(() {
-                        _forgot = true;
-                        _successMessage = null;
-                      }),
                     )
                   : RegisterForm(key: const ValueKey('reg'), onRegistered: _onRegistered),
             ),
-            ],
           ],
         ),
       );

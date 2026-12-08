@@ -50,25 +50,6 @@ class Validators {
     return m == null ? null : '+63${m[1]}';
   }
 
-  static final _email = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
-
-  /// The email in the form saved: trimmed and lower-case, or null if empty.
-  static String? normalizeEmail(String? v) {
-    final t = (v ?? '').trim().toLowerCase();
-    return t.isEmpty ? null : t;
-  }
-
-  /// An optional email address: empty is fine.
-  static String? optionalEmail(String? v) {
-    final t = normalizeEmail(v);
-    if (t == null) return null;
-    return t.length <= 254 && _email.hasMatch(t) ? null : 'Enter a valid email address, e.g. juan@gmail.com.';
-  }
-
-  /// A required email address.
-  static String? email(String? v) =>
-      normalizeEmail(v) == null ? 'Enter your email address.' : optionalEmail(v);
-
   static String? fullName(String? v) =>
       lengthBetween(v, 3, 100, 'Full name');
 

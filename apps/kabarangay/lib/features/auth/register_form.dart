@@ -24,7 +24,6 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
   final _form = GlobalKey<FormState>();
   final _fullName = TextEditingController();
   final _mobile = TextEditingController();
-  final _email = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
   String? _purok;
@@ -36,7 +35,7 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
 
   @override
   void dispose() {
-    for (final c in [_fullName, _mobile, _email, _password, _confirm]) {
+    for (final c in [_fullName, _mobile, _password, _confirm]) {
       c.dispose();
     }
     super.dispose();
@@ -61,7 +60,6 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
       await ref.read(apiClientProvider).post('/api/auth/register', {
         'fullName': _fullName.text.trim(),
         'mobileNumber': _mobile.text.trim(),
-        'email': _email.text.trim(),
         'purok': _purok,
         'password': _password.text,
         'client': clientKind,
@@ -116,19 +114,6 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
                   prefixIcon: Icon(Icons.phone_android),
                   hintText: '09XX XXX XXXX',
                   helperText: 'Used for barangay updates only.',
-                ),
-              ),
-              const FieldLabel('Email (optional)'),
-              TextFormField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [AutofillHints.email],
-                validator: _v('email', Validators.optionalEmail),
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.email_outlined),
-                  hintText: 'you@example.com',
-                  helperText: 'Needed to reset your password if you forget it.',
                 ),
               ),
               const FieldLabel('Purok'),

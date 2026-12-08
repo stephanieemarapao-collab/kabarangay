@@ -15,15 +15,13 @@ import 'features/concerns_routes.dart';
 import 'features/documents_routes.dart';
 import 'features/templates_routes.dart';
 import 'features/notifications_routes.dart';
-import 'email/email.dart';
-import 'features/password_reset_routes.dart';
 import 'features/sms_routes.dart';
 import 'sms/sms.dart';
 import 'http/api.dart';
 
 /// Builds the HTTP handler. With [pool] null only `/health` is served.
 Handler buildHandler(AppConfig config, Pool<void>? pool,
-    {Directory? uploads, SmsService? sms, EmailSender? email}) {
+    {Directory? uploads, SmsService? sms}) {
   final router = Router()
     ..get('/health', (Request _) async {
       var dbStatus = 'unavailable';
@@ -41,7 +39,6 @@ Handler buildHandler(AppConfig config, Pool<void>? pool,
         'database': dbStatus,
         // Clients show a "SIMULATION" banner when this is true.
         'smsSimulated': config.isSmsSimulated,
-        'emailSimulated': config.isEmailSimulated,
         'smsMode': config.isSmsSimulated ? 'simulated' : config.smsMode,
       });
     });
@@ -53,7 +50,6 @@ Handler buildHandler(AppConfig config, Pool<void>? pool,
     final texts = sms ?? SmsService(db, gatewayFor(config));
     router
       ..mount('/api/auth/me/phone', phoneVerificationRoutes(db, texts).call)
-      ..mount('/api/auth/password-reset', passwordResetRoutes(db, email ?? emailSenderFor(config), config.appUrl).call)
       ..mount('/api/sms', smsWebhookRoutes(texts, config.smsWebhookToken).call)
       ..mount('/api/admin/sms', adminSmsRoutes(db, texts).call)
       ..mount('/api/auth', authRoutes(db).call)
