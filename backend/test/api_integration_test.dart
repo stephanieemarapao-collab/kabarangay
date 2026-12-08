@@ -455,6 +455,70 @@ void main() async {
       expect((await call('DELETE', '/api/admin/document-templates/$clearance', token: admin)).$1, 404);
     }, timeout: const Timeout(Duration(minutes: 3)));
 
+    test('document fees: set by officials, shown to residents as a note', () async {
+      // Invalid amounts are refused with a field message.
+      final (bad, badBody) = await call('POST', '/api/admin/document-types', token: admin,
+          body: {'name': 'Business Clearance', 'requiresPayment': true, 'feeAmount': 'abc'});
+      expect(bad, 422);
+      expect(badBody['fields']['feeAmount'], isNotNull);
+      expect((await call('POST', '/api/admin/document-types', token: admin,
+              body: {'name': 'Business Clearance', 'requiresPayment': true, 'feeAmount': 0})).$1, 422);
+
+      final (s, b) = await call('POST', '/api/admin/document-types', token: admin, body: {
+        'name': 'Business Clearance',
+        'description': 'For a small business permit (sample).',
+        'requiresPayment': true,
+        'feeAmount': '75.50',
+      });
+      expect(s, 201, reason: '$b');
+      final id = b['item']['id'];
+      expect(b['item']['feeAmount'], 75.5);
+
+      // A free document has no fee, even if one is sent.
+      final (_, free) = await call('POST', '/api/admin/document-types', token: admin,
+          body: {'name': 'Certificate of Good Moral', 'requiresPayment': false, 'feeAmount': 30});
+      expect(free['item']['feeAmount'], isNull);
+
+      // Editing without a fee keeps it; the admin list shows the template in use.
+      final (_, e) = await call('PATCH', '/api/admin/document-types/$id', token: admin,
+          body: {'name': 'Business Clearance', 'description': 'Edited (sample)'});
+      expect(e['item']['feeAmount'], 75.5);
+      expect(e['item']['requiresPayment'], isTrue);
+      final (_, list) = await call('GET', '/api/admin/document-types', token: admin);
+      final row = (list['items'] as List).firstWhere((t) => t['id'] == id);
+      expect(row['templateSource'], 'builtin');
+
+      // Residents see the amount, on the document list and on their request.
+      final (_, types) = await call('GET', '/api/document-types', token: alice);
+      final t = (types['items'] as List).firstWhere((t) => t['id'] == id);
+      expect(t['feeAmount'], 75.5);
+      expect(t.containsKey('templateSource'), isFalse);
+      final (_, r) = await call('POST', '/api/document-requests', token: alice,
+          body: {'documentTypeId': id, 'purpose': 'Store permit (sample)'});
+      final ref = r['request']['referenceNo'];
+      expect(r['request']['documentType']['feeAmount'], 75.5);
+
+      // The fee can be put in the template, and is in the pickup notice.
+      expect((await call('PUT', '/api/admin/document-templates/$id', token: admin, body: {
+        'html': '<p>Fee: <span class="kb-field" data-kb-field="feeAmount" contenteditable="false">Fee Amount</span></p>',
+      })).$1, 200);
+      final (_, doc) = await call('GET', '/api/admin/document-requests/$ref/document', token: admin);
+      expect(doc['html'], contains('Fee: ₱75.50'));
+      for (final st in ['processing', 'ready_for_pickup']) {
+        await call('PATCH', '/api/admin/document-requests/$ref/status', token: admin, body: {'status': st});
+      }
+      final (_, d) = await call('GET', '/api/document-requests/$ref', token: alice);
+      expect(d['request']['pickup']['instructions'], contains('Fee: ₱75.50, paid at the Barangay Office'));
+
+      // Turning payment off clears the fee.
+      final (_, off) = await call('PATCH', '/api/admin/document-types/$id', token: admin,
+          body: {'name': 'Business Clearance', 'requiresPayment': false, 'isActive': false});
+      expect(off['item']['feeAmount'], isNull);
+      // Residents cannot set fees.
+      expect((await call('PATCH', '/api/admin/document-types/$id', token: alice,
+              body: {'name': 'Business Clearance', 'feeAmount': 1})).$1, 403);
+    });
+
     test('password reset by official, then forced change', () async {
       final (_, list) = await call('GET', '/api/admin/residents?q=bob', token: admin);
       final id = list['items'][0]['id'];

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -108,7 +110,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/admin/templates', builder: (_, _) => const TemplatesPage()),
           GoRoute(
               path: '/admin/templates/:id',
-              builder: (_, s) => TemplateEditorPage(typeId: int.tryParse(s.pathParameters['id']!) ?? 0)),
+              builder: (_, s) => TemplateEditorPage(
+                  typeId: int.tryParse(s.pathParameters['id']!) ?? 0,
+                  initialFile: s.extra is (String, Uint8List) ? s.extra as (String, Uint8List) : null)),
           GoRoute(
               path: '/admin/announcements',
               builder: (_, _) => const AnnouncementsPage()),

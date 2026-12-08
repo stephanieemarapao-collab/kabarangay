@@ -47,4 +47,24 @@ void main() {
     expect(ConcernStatus.resolved.isFinal, isTrue);
     expect(ConcernStatus.fromCode('in_progress'), ConcernStatus.inProgress);
   });
+
+  test('document fees: parse, validate, format, resident note', () {
+    expect(parseFeeAmount('50'), 50);
+    expect(parseFeeAmount(' ₱1,250.50 '), 1250.5);
+    expect(parseFeeAmount('PHP 75'), 75);
+    for (final bad in ['', 'abc', '0', '-5', '10.555', '100001']) {
+      expect(parseFeeAmount(bad), isNull, reason: bad);
+    }
+    expect(validateFeeAmount(''), isNull);
+    expect(validateFeeAmount('abc'), isNotNull);
+    expect(formatPeso(50), '₱50.00');
+    expect(formatPeso(1250.5), '₱1,250.50');
+    expect(formatPeso(100000), '₱100,000.00');
+    expect(feeAmountOf('75.00'), 75);
+    expect(feeAmountOf(null), isNull);
+    expect(feeNoteFor(requiresPayment: true, amount: 50),
+        'Fee: ₱50.00, paid at the Barangay Office upon pickup.');
+    expect(feeNoteFor(requiresPayment: true), contains('Payment required'));
+    expect(feeNoteFor(requiresPayment: false, amount: 50), 'Free of charge.');
+  });
 }

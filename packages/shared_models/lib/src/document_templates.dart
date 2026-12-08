@@ -26,6 +26,7 @@ const templateFields = [
   TemplateField('mobile', 'Mobile Number'),
   TemplateField('purpose', 'Purpose'),
   TemplateField('documentType', 'Document Type'),
+  TemplateField('feeAmount', 'Fee Amount'),
   TemplateField('referenceNo', 'Reference No.'),
   TemplateField('dateIssued', 'Date Issued'),
   TemplateField('dayIssued', 'Day Issued (7th day of December, 2026)'),

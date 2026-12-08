@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:shared_models/shared_models.dart';
 import 'package:shared_ui/shared_ui.dart';
 
 import '../../core/api_client.dart';
@@ -228,17 +229,25 @@ class HeaderRow extends StatelessWidget {
 /// Informational note on whether a document must be paid for. Payment is
 /// made in person at the barangay office; this is not a button.
 class PaymentNote extends StatelessWidget {
-  const PaymentNote(this.requiresPayment, {super.key});
+  const PaymentNote(this.requiresPayment, {super.key, this.amount});
   final bool requiresPayment;
 
+  /// The fee (a number from the API), shown with the badge when set.
+  final Object? amount;
+
   @override
-  Widget build(BuildContext context) => Tooltip(
-        message: requiresPayment
-            ? 'Paid in person at the barangay office'
-            : 'No payment needed',
-        child: StatusBadge(
-          label: requiresPayment ? 'Payment Required' : 'Free of Charge',
-          color: requiresPayment ? KbColors.warning : KbColors.success,
-        ),
-      );
+  Widget build(BuildContext context) {
+    final fee = requiresPayment ? feeAmountOf(amount) : null;
+    return Tooltip(
+      message: requiresPayment ? 'Paid in person at the barangay office' : 'No payment needed',
+      child: StatusBadge(
+        label: !requiresPayment
+            ? 'Free of Charge'
+            : fee == null
+                ? 'Payment Required'
+                : 'Payment Required · ${formatPeso(fee)}',
+        color: requiresPayment ? KbColors.warning : KbColors.success,
+      ),
+    );
+  }
 }

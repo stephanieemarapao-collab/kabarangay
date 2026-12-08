@@ -139,6 +139,8 @@ class _RequestCard extends StatelessWidget {
         Text('Date Requested: ${formatDate(d['createdAt'])}', style: muted),
         Text('Status: ${status.label}', style: muted),
         Text('Reference: ${d['referenceNo']}', style: muted),
+        const SizedBox(height: 6),
+        FeeNote(d['documentType'] as Map<String, dynamic>),
         if (ready)
           const Padding(
             padding: EdgeInsets.only(top: 8),
@@ -149,6 +151,31 @@ class _RequestCard extends StatelessWidget {
           ),
       ]),
     );
+  }
+}
+
+/// The fee of a document, as a note: paid in person at the Barangay Office
+/// (there is no online payment). Not a button.
+class FeeNote extends StatelessWidget {
+  const FeeNote(this.documentType, {super.key});
+
+  /// `{requiresPayment, feeAmount}` from the API.
+  final Map<String, dynamic> documentType;
+
+  @override
+  Widget build(BuildContext context) {
+    final paid = documentType['requiresPayment'] == true;
+    final color = paid ? KbColors.warning : KbColors.success;
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(paid ? Icons.payments_outlined : Icons.check_circle_outline, size: 18, color: color),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Text(
+          feeNoteFor(requiresPayment: paid, amount: documentType['feeAmount']),
+          style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 14),
+        ),
+      ),
+    ]);
   }
 }
 
@@ -195,7 +222,8 @@ class _RequestDocumentPageState extends ConsumerState<RequestDocumentPage> {
       context,
       title: 'Send this request?',
       message:
-          '${_type!['name']}\nPurpose: ${_purpose.text.trim()}\n\n'
+          '${_type!['name']}\nPurpose: ${_purpose.text.trim()}\n'
+          '${feeNoteFor(requiresPayment: _type!['requiresPayment'] == true, amount: _type!['feeAmount'])}\n\n'
           'You will claim it in person at the barangay hall.',
       action: 'Send request',
     );
@@ -291,8 +319,12 @@ class _RequestDocumentPageState extends ConsumerState<RequestDocumentPage> {
                               [
                                 t['description'],
                                 t['requirements'],
+                                feeNoteFor(
+                                  requiresPayment: t['requiresPayment'] == true,
+                                  amount: t['feeAmount'],
+                                ),
                                 t['feeNote'],
-                              ].whereType<String>().join('\n'),
+                              ].whereType<String>().where((x) => x.trim().isNotEmpty).join('\n'),
                             ),
                             isThreeLine: true,
                           ),
@@ -441,6 +473,8 @@ class _DocumentTrackingPageState extends ConsumerState<DocumentTrackingPage> {
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
                 Text(status.explanation, style: const TextStyle(fontSize: 15)),
+                const SizedBox(height: KbSpace.sm),
+                FeeNote(d['documentType'] as Map<String, dynamic>),
               ]),
             ),
           ),
@@ -467,6 +501,14 @@ class _DocumentTrackingPageState extends ConsumerState<DocumentTrackingPage> {
               InfoRow('Document', '${d['documentType']['name']}'),
               InfoRow('Reference', '${d['referenceNo']}'),
               InfoRow('Purpose', d['purpose'] as String?),
+              InfoRow(
+                  'Fee',
+                  d['documentType']['requiresPayment'] == true
+                      ? switch (feeAmountOf(d['documentType']['feeAmount'])) {
+                          final a? => '${formatPeso(a)} (paid at the Barangay Office)',
+                          null => 'Paid at the Barangay Office',
+                        }
+                      : 'Free of charge'),
               for (final e in extra.entries) InfoRow(e.key, '${e.value}'),
               InfoRow('Date Requested', formatDateTime(d['createdAt'])),
             ]),

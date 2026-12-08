@@ -154,7 +154,7 @@ class _TemplatesPageState extends ConsumerState<TemplatesPage> {
               width: 150,
               child: Align(
                   alignment: Alignment.centerLeft,
-                  child: PaymentNote(type['requiresPayment'] == true))),
+                  child: PaymentNote(type['requiresPayment'] == true, amount: type['feeAmount']))),
         SizedBox(
           width: 96,
           child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
@@ -178,8 +178,12 @@ class _TemplatesPageState extends ConsumerState<TemplatesPage> {
 
 /// Upload, edit, preview and print the template of one document type.
 class TemplateEditorPage extends ConsumerStatefulWidget {
-  const TemplateEditorPage({super.key, required this.typeId});
+  const TemplateEditorPage({super.key, required this.typeId, this.initialFile});
   final int typeId;
+
+  /// A Word file chosen when adding or editing the document type: opened
+  /// right away, saved with the template on Save Changes.
+  final (String, Uint8List)? initialFile;
 
   @override
   ConsumerState<TemplateEditorPage> createState() => _TemplateEditorPageState();
@@ -195,6 +199,7 @@ class _TemplateEditorPageState extends ConsumerState<TemplateEditorPage> {
 
   /// A newly chosen .docx, sent with the next save.
   (String, Uint8List)? _pendingFile;
+  bool _firstLoad = true;
 
   ApiClient get _api => ref.read(apiClientProvider);
   String get _path => '/api/admin/document-templates/${widget.typeId}';
@@ -224,6 +229,11 @@ class _TemplateEditorPageState extends ConsumerState<TemplateEditorPage> {
         _pendingFile = null;
       });
       await _show(d['html'] as String);
+      if (widget.initialFile case (final name, final bytes)? when _firstLoad) {
+        _firstLoad = false;
+        await _importFile(name, bytes);
+      }
+      _firstLoad = false;
     } catch (e) {
       if (mounted) setState(() => _loadError = e);
     }
@@ -256,7 +266,10 @@ class _TemplateEditorPageState extends ConsumerState<TemplateEditorPage> {
   Future<void> _upload() async {
     final picked = await pickDocxFile();
     if (picked == null || !mounted) return;
-    final (name, bytes) = picked;
+    await _importFile(picked.$1, picked.$2);
+  }
+
+  Future<void> _importFile(String name, Uint8List bytes) async {
     if (!name.toLowerCase().endsWith('.docx')) {
       setState(() => _error = 'Choose a Word document (.docx). Older .doc files: open them in Word and Save As .docx.');
       return;
@@ -373,6 +386,7 @@ class _TemplateEditorPageState extends ConsumerState<TemplateEditorPage> {
         subtitle: 'Fields print as blank lines. Prepare a request to fill them in.',
         mode: 'template',
         requiresPayment: _type['requiresPayment'] == true,
+        feeAmount: _type['feeAmount'],
         unsaved: _dirty);
   }
 
@@ -413,7 +427,7 @@ class _TemplateEditorPageState extends ConsumerState<TemplateEditorPage> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           StatusBadge(label: _sourceLabel(source), color: _sourceColor(source)),
-          PaymentNote(_type['requiresPayment'] == true),
+          PaymentNote(_type['requiresPayment'] == true, amount: _type['feeAmount']),
           if (hasFile)
             Text('${_data!['fileName']} · ${_size(_data!['fileSize'])}',
                 style: const TextStyle(fontSize: 13)),

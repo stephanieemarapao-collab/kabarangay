@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +12,7 @@ import '../../core/widgets.dart';
 import '../auth/form_bits.dart';
 import 'admin_shell.dart';
 import 'common.dart';
+import 'document_frame.dart';
 
 /// Document Requests: incoming requests, plus the list of available documents.
 class DocumentsPage extends ConsumerStatefulWidget {
@@ -114,7 +117,7 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
                         width: 140,
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: PaymentNote(d['documentType']['requiresPayment'] == true),
+                          child: PaymentNote(d['documentType']['requiresPayment'] == true, amount: d['documentType']['feeAmount']),
                         ),
                       ),
                       SizedBox(
@@ -177,14 +180,25 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
                       style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: t['isActive'] == true ? null : KbColors.textMuted)),
-                  subtitle: Text([t['description'], t['feeNote']]
-                      .whereType<String>()
-                      .join(' · ')),
+                  subtitle: Text([
+                    t['description'],
+                    t['feeNote'],
+                    switch (t['templateSource']) {
+                      'upload' => 'Template: ${t['templateFile'] ?? 'Word file'}',
+                      'custom' => 'Template: customized',
+                      _ => 'Template: built-in format',
+                    },
+                  ].whereType<String>().where((x) => x.trim().isNotEmpty).join(' · ')),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    PaymentNote(t['requiresPayment'] == true),
+                    PaymentNote(t['requiresPayment'] == true, amount: t['feeAmount']),
                     const SizedBox(width: KbSpace.sm),
                     if (t['isActive'] != true)
                       const StatusBadge(label: 'Hidden', color: KbColors.textMuted),
+                    IconButton(
+                      tooltip: 'Template: upload, edit, preview and print',
+                      icon: const Icon(Icons.article_outlined),
+                      onPressed: () => context.go('/admin/templates/${t['id']}'),
+                    ),
                     IconButton(
                       tooltip: 'Edit',
                       icon: const Icon(Icons.edit_outlined),
@@ -201,92 +215,230 @@ class _DocumentsPageState extends ConsumerState<DocumentsPage> {
     ]);
   }
 
-  /// Add/edit dialog for a document type. Returns true when saved.
+  /// Add/edit dialog for a document type. Returns true when saved. A Word
+  /// file chosen here opens in the template editor after saving, to edit,
+  /// preview and print it.
   Future<bool> _editType(BuildContext context, ApiClient api, Map<String, dynamic>? t) async {
     final name = TextEditingController(text: t?['name'] as String?);
     final desc = TextEditingController(text: t?['description'] as String?);
     final req = TextEditingController(text: t?['requirements'] as String?);
-    final fee = TextEditingController(text: t?['feeNote'] as String?);
+    final note = TextEditingController(text: t?['feeNote'] as String?);
+    final fee = TextEditingController(text: feeAmountOf(t?['feeAmount'])?.toStringAsFixed(2));
     var active = t?['isActive'] as bool? ?? true;
     var paid = t?['requiresPayment'] as bool? ?? false;
+    (String, Uint8List)? file;
     String? error;
-    final saved = await showDialog<bool>(
+    String? feeError;
+    String? fileError;
+    final saved = await showDialog<int>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setD) => AlertDialog(
           title: Text(t == null ? 'Add document' : 'Edit document'),
           content: SizedBox(
-            width: 440,
+            width: 460,
             child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                if (error != null) KbAlert(message: error!),
-                TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
-                const SizedBox(height: 12),
-                TextField(
-                    controller: desc,
-                    maxLines: 2,
-                    decoration: const InputDecoration(labelText: 'Description')),
-                const SizedBox(height: 12),
-                TextField(
-                    controller: req,
-                    decoration: const InputDecoration(labelText: 'What to bring on pickup')),
-                const SizedBox(height: 12),
-                TextField(
-                    controller: fee,
-                    decoration: const InputDecoration(
-                        labelText: 'Fee note (paid at the barangay hall)')),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: paid,
-                  onChanged: (v) => setD(() => paid = v),
-                  title: const Text('Payment required'),
-                  subtitle: const Text(
-                      'Shown as a note only. Residents pay in person at the barangay office.'),
-                ),
-                if (t != null)
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: active,
-                    onChanged: (v) => setD(() => active = v),
-                    title: const Text('Residents can request this'),
-                  ),
-              ]),
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (error != null) KbAlert(message: error!),
+                    TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
+                    const SizedBox(height: 12),
+                    TextField(
+                        controller: desc,
+                        maxLines: 2,
+                        decoration: const InputDecoration(labelText: 'Description')),
+                    const SizedBox(height: 12),
+                    TextField(
+                        controller: req,
+                        decoration: const InputDecoration(labelText: 'What to bring on pickup')),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: paid,
+                      onChanged: (v) => setD(() => paid = v),
+                      title: const Text('Payment required'),
+                      subtitle: const Text(
+                          'Shown as a note only. Residents pay in person at the barangay office.'),
+                    ),
+                    if (paid) ...[
+                      TextField(
+                        controller: fee,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => setD(() => feeError = null),
+                        decoration: InputDecoration(
+                          labelText: 'Fee amount',
+                          prefixText: '₱ ',
+                          hintText: 'e.g. 50.00',
+                          helperText: 'Residents see: '
+                              '${feeNoteFor(requiresPayment: true, amount: parseFeeAmount(fee.text))}',
+                          helperMaxLines: 2,
+                          errorText: feeError,
+                          errorMaxLines: 2,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    TextField(
+                        controller: note,
+                        decoration: const InputDecoration(
+                            labelText: 'Other fee note (optional)',
+                            hintText: 'e.g. Free for senior citizens')),
+                    const SizedBox(height: KbSpace.md),
+                    _TemplateFilePicker(
+                      current: t,
+                      file: file,
+                      error: fileError,
+                      onPicked: (f, problem) => setD(() {
+                        file = f;
+                        fileError = problem;
+                      }),
+                    ),
+                    if (t != null)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: active,
+                        onChanged: (v) => setD(() => active = v),
+                        title: const Text('Residents can request this'),
+                      ),
+                  ]),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
               onPressed: () async {
+                final problem = paid ? validateFeeAmount(fee.text) : null;
+                if (problem != null) {
+                  setD(() => feeError = problem);
+                  return;
+                }
                 final body = {
                   'name': name.text,
                   'description': desc.text,
                   'requirements': req.text,
-                  'feeNote': fee.text,
+                  'feeNote': note.text,
                   'isActive': active,
                   'requiresPayment': paid,
+                  'feeAmount': paid ? parseFeeAmount(fee.text) : null,
                 };
                 try {
-                  if (t == null) {
-                    await api.post('/api/admin/document-types', body);
-                  } else {
-                    await api.patch('/api/admin/document-types/${t['id']}', body);
-                  }
-                  if (c.mounted) Navigator.pop(c, true);
+                  final r = t == null
+                      ? await api.post('/api/admin/document-types', body)
+                      : await api.patch('/api/admin/document-types/${t['id']}', body);
+                  if (c.mounted) Navigator.pop(c, (r['item'] as Map)['id'] as int);
                 } on ApiException catch (e) {
-                  setD(() => error = e.fields['name'] ?? e.message);
+                  setD(() {
+                    feeError = e.fields['feeAmount'];
+                    error = e.fields['name'] ?? (feeError == null ? e.message : null);
+                  });
                 }
               },
-              child: const Text('Save'),
+              child: Text(file == null ? 'Save' : 'Save and Open Template'),
             ),
           ],
         ),
       ),
     );
-    for (final ctrl in [name, desc, req, fee]) {
+    for (final ctrl in [name, desc, req, note, fee]) {
       ctrl.dispose();
     }
-    return saved ?? false;
+    if (saved == null) return false;
+    if (file != null && context.mounted) {
+      // The template editor turns the file into an editable page.
+      context.go('/admin/templates/$saved', extra: file);
+    }
+    return true;
+  }
+}
+
+/// The Word file (template) of a document type, chosen in the Add/Edit dialog.
+class _TemplateFilePicker extends StatelessWidget {
+  const _TemplateFilePicker({
+    required this.current,
+    required this.file,
+    required this.error,
+    required this.onPicked,
+  });
+
+  final Map<String, dynamic>? current;
+  final (String, Uint8List)? file;
+  final String? error;
+  final void Function((String, Uint8List)? file, String? error) onPicked;
+
+  static const _maxBytes = 10 * 1024 * 1024;
+
+  Future<void> _pick() async {
+    final picked = await pickDocxFile();
+    if (picked == null) return;
+    final (name, bytes) = picked;
+    if (!name.toLowerCase().endsWith('.docx')) {
+      onPicked(null, 'Choose a Word document (.docx). Older .doc files: open them in Word and Save As .docx.');
+    } else if (bytes.length > _maxBytes) {
+      onPicked(null, 'The file must be 10 MB or smaller.');
+    } else {
+      onPicked(picked, null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = switch (current?['templateSource']) {
+      null => null,
+      'upload' => 'Current file: ${current?['templateFile'] ?? 'Word file'}',
+      'custom' => 'Current template: customized format',
+      _ => 'Current template: built-in format',
+    };
+    return Container(
+      padding: const EdgeInsets.all(KbSpace.md),
+      decoration: BoxDecoration(
+        border: Border.all(color: KbColors.border),
+        borderRadius: BorderRadius.circular(KbSpace.radiusSm),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Document file (Word .docx)', style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text(
+          canEditDocuments
+              ? 'Optional. The barangay\'s own format for this document. After saving, it opens in the '
+                  'template editor, where you can edit, preview and print it.'
+              : 'Open KaBarangay on the website to upload the document file.',
+          style: const TextStyle(color: KbColors.textMuted, fontSize: 13),
+        ),
+        if (existing != null) ...[
+          const SizedBox(height: 4),
+          Text(existing, style: const TextStyle(fontSize: 13)),
+        ],
+        if (error != null) ...[
+          const SizedBox(height: 6),
+          Text(error!, style: const TextStyle(color: KbColors.error, fontSize: 13)),
+        ],
+        if (canEditDocuments) ...[
+          const SizedBox(height: KbSpace.sm),
+          Wrap(
+            spacing: KbSpace.sm,
+            runSpacing: KbSpace.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _pick,
+                icon: const Icon(Icons.upload_file_outlined),
+                label: Text(file == null ? 'Choose Word file' : 'Choose another file'),
+              ),
+              if (file != null) ...[
+                Text(file!.$1, style: const TextStyle(fontWeight: FontWeight.w600)),
+                IconButton(
+                  tooltip: 'Remove',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => onPicked(null, null),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ]),
+    );
   }
 }
 
@@ -334,7 +486,7 @@ class _DocumentDetailPageState extends ConsumerState<DocumentDetailPage> {
                     child: const Text('Payment',
                         style: TextStyle(color: KbColors.textMuted, fontSize: 14)),
                   ),
-                  PaymentNote(d['documentType']['requiresPayment'] == true),
+                  PaymentNote(d['documentType']['requiresPayment'] == true, amount: d['documentType']['feeAmount']),
                 ]),
               ),
               InfoRow('Purpose', d['purpose'] as String?),

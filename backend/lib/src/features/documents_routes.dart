@@ -17,7 +17,17 @@ Map<String, Object?> docTypeJson(Row r) => {
       'requirements': r['requirements'],
       'feeNote': r['fee_note'],
       'requiresPayment': r['requires_payment'] == true,
+      'feeAmount': feeAmountOf(r['fee_amount']),
       'isActive': r['is_active'],
+      // Admin list only: the type's template (see templates_routes.dart).
+      if (r.containsKey('template_file')) ...{
+        'templateSource': r['has_template'] != true
+            ? 'builtin'
+            : r['has_file'] == true
+                ? 'upload'
+                : 'custom',
+        'templateFile': r['template_file'],
+      },
     };
 
 Map<String, Object?> requestJson(Row r, {bool admin = false}) => {
@@ -27,6 +37,7 @@ Map<String, Object?> requestJson(Row r, {bool admin = false}) => {
         'id': r['document_type_id'],
         'name': r['type_name'],
         'requiresPayment': r['requires_payment'] == true,
+        'feeAmount': feeAmountOf(r['fee_amount']),
       },
       'purpose': r['purpose'],
       'details': r['details'],
@@ -47,7 +58,7 @@ Map<String, Object?> requestJson(Row r, {bool admin = false}) => {
     };
 
 const _select = '''
-  SELECT d.*, t.name AS type_name, t.requires_payment,
+  SELECT d.*, t.name AS type_name, t.requires_payment, t.fee_amount,
          u.full_name AS resident_name, p.purok, p.mobile_number, p.address_line, p.birth_date
   FROM document_requests d
   JOIN document_types t ON t.id = d.document_type_id
@@ -176,9 +187,9 @@ Map<String, Object?>? _pickup(Row d) =>
     d['status'] == DocumentRequestStatus.readyForPickup.code
         ? {
             'message': readyForPickupMessage,
-            'instructions':
-                'Bring a valid ID and your reference number ${d['reference_no']}. '
-                    'Any applicable fee is paid at the barangay office. Documents are not issued electronically.',
+            'instructions': 'Bring a valid ID and your reference number ${d['reference_no']}. '
+                '${feeNoteFor(requiresPayment: d['requires_payment'] == true, amount: d['fee_amount'])} '
+                'Documents are not issued electronically.',
           }
         : null;
 
@@ -353,13 +364,19 @@ Router adminDocumentRoutes(Db db) => Router()
 Router adminDocumentTypeRoutes(Db db) => Router()
   ..get('/', (Request r) async {
     requireAdmin(r);
-    final rows = await db.query('SELECT * FROM document_types ORDER BY name');
+    final rows = await db.query('''
+      SELECT t.*, (dt.document_type_id IS NOT NULL) AS has_template,
+             dt.source_file IS NOT NULL AS has_file, dt.source_name AS template_file
+      FROM document_types t LEFT JOIN document_templates dt ON dt.document_type_id = t.id
+      ORDER BY t.name''');
     return json({'items': rows.map(docTypeJson).toList()});
   })
   ..post('/', (Request r) async {
     final admin = requireAdmin(r);
     final b = await readJson(r);
     final name = str(b, 'name');
+    final paid = b['requiresPayment'] == true;
+    final fee = _feeFrom(b, paid);
     validate({'name': Validators.lengthBetween(name, 3, 100, 'Name')});
     final dup = await db.one('SELECT 1 FROM document_types WHERE lower(name) = lower(@n)',
         params: {'n': name});
@@ -368,13 +385,14 @@ Router adminDocumentTypeRoutes(Db db) => Router()
           fields: {'name': 'A document with this name already exists.'});
     }
     final row = await db.one('''
-      INSERT INTO document_types(name, description, requirements, fee_note, requires_payment)
-      VALUES (@n, @d, @r, @f, @p) RETURNING *''', params: {
+      INSERT INTO document_types(name, description, requirements, fee_note, requires_payment, fee_amount)
+      VALUES (@n, @d, @r, @f, @p, @fee::numeric) RETURNING *''', params: {
       'n': name,
       'd': str(b, 'description'),
       'r': str(b, 'requirements'),
       'f': str(b, 'feeNote'),
-      'p': b['requiresPayment'] == true,
+      'p': paid,
+      'fee': fee?.toString(),
     });
     await audit(db,
         actorId: admin.id,
@@ -390,17 +408,23 @@ Router adminDocumentTypeRoutes(Db db) => Router()
     final b = await readJson(r);
     final name = str(b, 'name');
     validate({'name': Validators.lengthBetween(name, 3, 100, 'Name')});
+    final current = await db.one('SELECT requires_payment, fee_amount FROM document_types WHERE id = @id',
+        params: {'id': int.parse(id)});
+    if (current == null) throw ApiError.notFound();
+    final paid = b['requiresPayment'] is bool ? b['requiresPayment'] as bool : current['requires_payment'] == true;
+    final fee = b.containsKey('feeAmount') ? _feeFrom(b, paid) : (paid ? feeAmountOf(current['fee_amount']) : null);
     final row = await db.one('''
       UPDATE document_types SET name = @n, description = @d, requirements = @r,
         fee_note = @f, is_active = @a,
-        requires_payment = COALESCE(@p::boolean, requires_payment), updated_at = now()
+        requires_payment = @p, fee_amount = @fee::numeric, updated_at = now()
       WHERE id = @id RETURNING *''', params: {
       'n': name,
       'd': str(b, 'description'),
       'r': str(b, 'requirements'),
       'f': str(b, 'feeNote'),
       'a': b['isActive'] is bool ? b['isActive'] : true,
-      'p': b['requiresPayment'] is bool ? b['requiresPayment'] : null,
+      'p': paid,
+      'fee': fee?.toString(),
       'id': int.parse(id),
     });
     if (row == null) throw ApiError.notFound();
@@ -413,10 +437,25 @@ Router adminDocumentTypeRoutes(Db db) => Router()
           'name': name,
           'isActive': row['is_active'],
           'requiresPayment': row['requires_payment'],
+          'feeAmount': feeAmountOf(row['fee_amount']),
         },
         ip: clientIp(r));
     return json({'item': docTypeJson(row)});
   });
+
+/// The fee sent with a document type: a number or text such as "50.00".
+/// Free documents have no fee.
+double? _feeFrom(Map<String, dynamic> b, bool requiresPayment) {
+  final raw = b['feeAmount'];
+  final text = raw == null ? '' : '$raw'.trim();
+  if (!requiresPayment || text.isEmpty) return null;
+  final fee = parseFeeAmount(text);
+  if (fee == null) {
+    throw ApiError(422, 'Please correct the highlighted fields.',
+        fields: {'feeAmount': validateFeeAmount(text) ?? 'Enter a valid amount.'});
+  }
+  return fee;
+}
 
 Future<Row> _requestForDocument(Db db, String ref) async {
   final d = await db.one('$_select WHERE d.reference_no = @ref',
@@ -482,6 +521,8 @@ Future<Map<String, Object?>> _documentJson(Db db, Row d) async {
       addressLine: d['address_line'] as String?,
       birthDate: d['birth_date'] as DateTime?,
       mobileNumber: d['mobile_number'] as String?,
+      requiresPayment: d['requires_payment'] == true,
+      feeAmount: d['fee_amount'],
       punongBarangay: official('punong_barangay'),
       secretary: official('secretary'),
     ),

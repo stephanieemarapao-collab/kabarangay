@@ -130,6 +130,7 @@ class _DocumentEditorPageState extends ConsumerState<DocumentEditorPage> {
       title: '${_request['documentType']['name']}',
       subtitle: '${_request['resident']['fullName']} · ${_request['referenceNo']}',
       requiresPayment: _request['documentType']['requiresPayment'] == true,
+      feeAmount: _request['documentType']['feeAmount'],
       canPrint: _editable,
       unsaved: _dirty,
       onPrinted: () async {
@@ -183,7 +184,7 @@ class _DocumentEditorPageState extends ConsumerState<DocumentEditorPage> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           StatusBadge.document(DocumentRequestStatus.fromCode(req['status'] as String)),
-          PaymentNote(req['documentType']['requiresPayment'] == true),
+          PaymentNote(req['documentType']['requiresPayment'] == true, amount: req['documentType']['feeAmount']),
           Text(
             _data!['customized'] == true
                 ? 'Last saved ${formatDateTime(_data!['updatedAt'])}'
@@ -275,6 +276,7 @@ Future<void> showDocumentPreview(
   String? subtitle,
   String mode = 'document',
   bool? requiresPayment,
+  Object? feeAmount,
   bool canPrint = true,
   bool unsaved = false,
   Future<void> Function()? onPrinted,
@@ -287,6 +289,7 @@ Future<void> showDocumentPreview(
         subtitle: subtitle,
         mode: mode,
         requiresPayment: requiresPayment,
+        feeAmount: feeAmount,
         canPrint: canPrint,
         unsaved: unsaved,
         onPrinted: onPrinted,
@@ -300,6 +303,7 @@ class _PreviewDialog extends StatefulWidget {
     required this.subtitle,
     required this.mode,
     required this.requiresPayment,
+    required this.feeAmount,
     required this.canPrint,
     required this.unsaved,
     required this.onPrinted,
@@ -310,6 +314,7 @@ class _PreviewDialog extends StatefulWidget {
   final String? subtitle;
   final String mode;
   final bool? requiresPayment;
+  final Object? feeAmount;
   final bool canPrint;
   final bool unsaved;
   final Future<void> Function()? onPrinted;
@@ -368,7 +373,7 @@ class _PreviewDialogState extends State<_PreviewDialog> {
                 ]),
               ),
               if (!narrow && widget.requiresPayment != null) ...[
-                PaymentNote(widget.requiresPayment!),
+                PaymentNote(widget.requiresPayment!, amount: widget.feeAmount),
                 const SizedBox(width: KbSpace.md),
               ],
               if (widget.canPrint && canEditDocuments)

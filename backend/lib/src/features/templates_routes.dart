@@ -23,7 +23,7 @@ Router adminDocumentTemplateRoutes(Db db) => Router()
   ..get('/', (Request r) async {
     requireAdmin(r);
     final rows = await db.query('''
-      SELECT t.id, t.name, t.is_active, t.requires_payment,
+      SELECT t.id, t.name, t.is_active, t.requires_payment, t.fee_amount,
              x.source_name, x.source_size, x.source_file IS NOT NULL AS has_file,
              x.updated_at, u.full_name AS editor, x.document_type_id IS NOT NULL AS has_template
       FROM document_types t
@@ -173,11 +173,12 @@ Map<String, Object?> _type(Row t) => {
       'name': t['name'],
       'isActive': t['is_active'],
       'requiresPayment': t['requires_payment'] == true,
+      'feeAmount': feeAmountOf(t['fee_amount']),
     };
 
 Future<Row> _typeRow(Db db, int id) async {
   final t = await db.one(
-      'SELECT id, name, is_active, requires_payment FROM document_types WHERE id = @id',
+      'SELECT id, name, is_active, requires_payment, fee_amount FROM document_types WHERE id = @id',
       params: {'id': id});
   if (t == null) throw ApiError.notFound('Document type not found.');
   return t;

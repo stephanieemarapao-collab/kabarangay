@@ -47,6 +47,8 @@ Map<String, String> fieldValues({
   String? addressLine,
   DateTime? birthDate,
   String? mobileNumber,
+  bool requiresPayment = false,
+  Object? feeAmount,
   String? punongBarangay,
   String? secretary,
 }) {
@@ -74,6 +76,9 @@ Map<String, String> fieldValues({
     'mobile': mobile,
     'purpose': purpose,
     'documentType': typeName,
+    'feeAmount': !requiresPayment
+        ? 'Free of charge'
+        : switch (feeAmountOf(feeAmount)) { final a? => formatPeso(a), null => '' },
     'referenceNo': referenceNo,
     'dateIssued': _long(today),
     'dayIssued': '${_ordinal(today.day)} day of ${_months[today.month - 1]}, ${today.year}',
