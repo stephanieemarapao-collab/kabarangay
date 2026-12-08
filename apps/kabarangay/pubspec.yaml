@@ -47,6 +47,9 @@ dependencies:
   connectivity_plus: ^7.3.2
   url_launcher: ^6.3.3
   web: ^1.1.1
+  file_picker: ^13.5.0
+  webview_flutter: ^4.14.1
+  printing: ^5.15.1
 
 dev_dependencies:
   flutter_test:
@@ -69,6 +72,12 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # The document editor page, loaded by the Android app's web view
+  # (the website serves the same files from web/).
+  assets:
+    - web/doc_editor.html
+    - web/vendor/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
