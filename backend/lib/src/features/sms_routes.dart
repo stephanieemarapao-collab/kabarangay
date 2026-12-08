@@ -113,7 +113,7 @@ Router phoneVerificationRoutes(Db db, SmsService sms) => Router()
     final recent = await db.one('''
       SELECT count(*) FILTER (WHERE created_at > now() - interval '60 seconds') AS minute,
              count(*) FILTER (WHERE created_at > now() - interval '1 day') AS day
-      FROM phone_verifications WHERE user_id = @u''', params: {'u': u.id});
+      FROM phone_verifications WHERE purpose = 'verify' AND user_id = @u''', params: {'u': u.id});
     if ((recent!['minute'] as int) > 0) {
       throw ApiError(429, 'Please wait a minute before asking for another code.');
     }
@@ -140,7 +140,7 @@ Router phoneVerificationRoutes(Db db, SmsService sms) => Router()
     final v = await db.one('''
       SELECT v.id, v.code_hash, v.attempts FROM phone_verifications v
       JOIN resident_profiles p ON p.user_id = v.user_id AND p.mobile_number = v.mobile_number
-      WHERE v.user_id = @u AND v.verified_at IS NULL AND v.expires_at > now()
+      WHERE v.user_id = @u AND v.purpose = 'verify' AND v.verified_at IS NULL AND v.expires_at > now()
       ORDER BY v.id DESC LIMIT 1''', params: {'u': u.id});
     const bad = 'Please correct the highlighted fields.';
     if (v == null) {

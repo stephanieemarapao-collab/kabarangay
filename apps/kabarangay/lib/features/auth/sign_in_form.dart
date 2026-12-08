@@ -10,10 +10,13 @@ import 'form_bits.dart';
 /// Sign-in: residents use their full name, officials their username. On success the router opens the
 /// resident portal or the admin dashboard, depending on the account's role.
 class SignInForm extends ConsumerStatefulWidget {
-  const SignInForm({super.key, this.initialUsername, this.successMessage});
+  const SignInForm({super.key, this.initialUsername, this.successMessage, this.onForgotPassword});
 
   final String? initialUsername;
   final String? successMessage;
+
+  /// Opens the Forgot Password form.
+  final VoidCallback? onForgotPassword;
 
   @override
   ConsumerState<SignInForm> createState() => _SignInFormState();
@@ -102,15 +105,19 @@ class _SignInFormState extends ConsumerState<SignInForm> {
                 ),
               ),
             ),
-            const SizedBox(height: KbSpace.lg),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: widget.onForgotPassword,
+                child: const Text('Forgot Password?'),
+              ),
+            ),
+            const SizedBox(height: KbSpace.sm),
             BusyButton(busy: _busy, onPressed: _submit, icon: Icons.login, label: 'Sign In'),
             const SizedBox(height: KbSpace.md),
             const Text(
               'Residents and barangay officials use the same sign-in. '
-              'You will be taken to the right dashboard. '
-              'Forgot your password? Residents: visit the barangay hall and the Secretary or '
-              'Punong Barangay will give you a temporary password. Officials: ask the other '
-              'official (Punong Barangay or Secretary) to reset it.',
+              'You will be taken to the right dashboard.',
               textAlign: TextAlign.center,
               style: TextStyle(color: KbColors.textMuted, fontSize: 13),
             ),

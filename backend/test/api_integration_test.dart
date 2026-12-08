@@ -31,7 +31,22 @@ const mobiles = {
   'bob': '0917 000 0002',
   'lockme': '0917 000 0003',
   'carol': '0917 000 0004',
+  'resetme': '0917 555 0005',
 };
+
+/// Records texts instead of sending them, so tests can read reset codes.
+class CapturingGateway implements SmsGateway {
+  final sent = <(String, String)>[];
+  @override
+  String get channel => 'android_gateway';
+  @override
+  Future<String?> send(String phone, String body) async {
+    sent.add((phone, body));
+    return null;
+  }
+
+  String lastCode() => RegExp(r'\d{6}').firstMatch(sent.last.$2)!.group(0)!;
+}
 
 Future<String> register(String name) async {
   final (s, b) = await call('POST', '/api/auth/register', body: {
@@ -518,6 +533,104 @@ void main() async {
       expect((await call('PATCH', '/api/admin/document-types/$id', token: alice,
               body: {'name': 'Business Clearance', 'feeAmount': 1})).$1, 403);
     });
+
+    test('forgot password: SMS code to the registered number, once, then expired', () async {
+      final normal = handler;
+      final texts = CapturingGateway();
+      handler = buildHandler(config, pool, uploads: uploads, sms: SmsService(Db(pool), texts));
+      try {
+        final resident = await register('resetme');
+        const path = '/api/auth/password-reset';
+        const mobile = '09175550005';
+
+        // The same answer for registered and unknown numbers.
+        final (s1, known) = await call('POST', '$path/request', body: {'mobileNumber': mobile});
+        final (s2, unknown) = await call('POST', '$path/request', body: {'mobileNumber': '09179999999'});
+        expect(s1, 200);
+        expect(s2, 200);
+        expect(unknown, known);
+        expect(jsonEncode(known), isNot(contains(RegExp(r'\d{6}'))), reason: 'the code is never in the reply');
+        expect(texts.sent.length, 1);
+        expect(texts.sent.single.$1, '+639175550005');
+        final code = texts.lastCode();
+        // Officials' SMS log hides the code.
+        final logged = await pool.execute(
+            Sql.named("SELECT body FROM sms_messages WHERE command = 'password_reset' ORDER BY id DESC LIMIT 1"));
+        expect(logged.single[0], isNot(contains(code)));
+        expect(logged.single[0], contains('******'));
+
+        // A second request within a minute sends nothing but answers the same.
+        final (_, again) = await call('POST', '$path/request', body: {'mobileNumber': mobile});
+        expect(again, known);
+        expect(texts.sent.length, 1);
+
+        // Bad input: invalid number, wrong code, weak password. Errors never say whether the number exists.
+        expect((await call('POST', '$path/request', body: {'mobileNumber': '123'})).$1, 422);
+        final wrong = code == '111111' ? '222222' : '111111';
+        final (w, wb) = await call('POST', '$path/confirm',
+            body: {'mobileNumber': mobile, 'code': wrong, 'newPassword': 'Reset2026pass'});
+        expect(w, 422);
+        final (_, ub) = await call('POST', '$path/confirm',
+            body: {'mobileNumber': '09179999999', 'code': wrong, 'newPassword': 'Reset2026pass'});
+        expect(ub['fields']['code'], wb['fields']['code']);
+        final (weak, weakBody) = await call('POST', '$path/confirm',
+            body: {'mobileNumber': mobile, 'code': code, 'newPassword': 'short'});
+        expect(weak, 422);
+        expect(weakBody['fields']['newPassword'], isNotNull);
+
+        // The right code changes the password and signs out every device.
+        final (ok, okBody) = await call('POST', '$path/confirm',
+            body: {'mobileNumber': '0917 555 0005', 'code': code, 'newPassword': 'Reset2026pass'});
+        expect(ok, 200, reason: '$okBody');
+        expect((await call('GET', '/api/auth/me', token: resident)).$1, 401);
+        expect((await call('POST', '/api/auth/login',
+                body: {'login': mobile, 'password': 'Passw0rd123', 'client': 'app'})).$1, 401);
+        final (li, lb) = await call('POST', '/api/auth/login',
+            body: {'login': 'Demo Resident resetme', 'password': 'Reset2026pass', 'client': 'app'});
+        expect(li, 200, reason: '$lb');
+        final row = await pool.execute(Sql.named('''SELECT u.password_hash, p.mobile_verified_at
+            FROM users u JOIN resident_profiles p ON p.user_id = u.id WHERE p.mobile_number = '+639175550005' '''));
+        expect(row.single[0], isNot(contains('Reset2026pass')), reason: 'stored hashed');
+        expect(row.single[1], isNotNull, reason: 'the code proved the number');
+
+        // The code works only once.
+        expect((await call('POST', '$path/confirm',
+                body: {'mobileNumber': mobile, 'code': code, 'newPassword': 'Another2026x'})).$1, 422);
+
+        // Five wrong tries lock a code, even if the right one comes next.
+        await pool.execute(Sql.named('''UPDATE phone_verifications SET created_at = created_at - interval '2 minutes'
+            WHERE purpose = 'password_reset' '''));
+        await call('POST', '$path/request', body: {'mobileNumber': mobile});
+        expect(texts.sent.length, 2);
+        final code2 = texts.lastCode();
+        final bad2 = code2 == '111111' ? '222222' : '111111';
+        for (var i = 0; i < 5; i++) {
+          await call('POST', '$path/confirm', body: {'mobileNumber': mobile, 'code': bad2, 'newPassword': 'Another2026x'});
+        }
+        expect((await call('POST', '$path/confirm',
+                body: {'mobileNumber': mobile, 'code': code2, 'newPassword': 'Another2026x'})).$1, 422);
+
+        // An expired code is refused.
+        await pool.execute(Sql.named('''UPDATE phone_verifications SET created_at = created_at - interval '2 minutes'
+            WHERE purpose = 'password_reset' '''));
+        await call('POST', '$path/request', body: {'mobileNumber': mobile});
+        final code3 = texts.lastCode();
+        await pool.execute(Sql.named('''UPDATE phone_verifications SET expires_at = now() - interval '1 second'
+            WHERE purpose = 'password_reset' '''));
+        expect((await call('POST', '$path/confirm',
+                body: {'mobileNumber': mobile, 'code': code3, 'newPassword': 'Another2026x'})).$1, 422);
+
+        // Officials have no registered mobile: nothing is sent for them.
+        final before = texts.sent.length;
+        await call('POST', '$path/request', body: {'mobileNumber': '09170000099'});
+        expect(texts.sent.length, before);
+        // Keep later tests independent: they count verified numbers for SMS news.
+        await pool.execute(Sql.named(
+            "UPDATE resident_profiles SET mobile_verified_at = NULL WHERE mobile_number = '+639175550005'"));
+      } finally {
+        handler = normal;
+      }
+    }, timeout: const Timeout(Duration(minutes: 3)));
 
     test('password reset by official, then forced change', () async {
       final (_, list) = await call('GET', '/api/admin/residents?q=bob', token: admin);

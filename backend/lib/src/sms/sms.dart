@@ -12,6 +12,9 @@ import '../services.dart';
 
 final _log = Logger('sms');
 
+/// `sms_messages.command` of password reset codes.
+const resetCommand = 'password_reset';
+
 /// Sends one text message. Returns the gateway's message id, or throws.
 abstract class SmsGateway {
   String get channel;
@@ -91,6 +94,9 @@ abstract final class SmsText {
       'KaBarangay: Concern received. Ref $ref. Text STATUS $ref to check.';
   static String verifyCode(String code) =>
       'KaBarangay code: $code. Enter it in the app within 10 minutes. Do not share this code.';
+  static String resetCode(String code) =>
+      'KaBarangay password reset code: $code. It expires in 10 minutes. '
+      'Never share it, not even with barangay staff.';
 }
 
 String _date(DateTime d) {
@@ -115,11 +121,15 @@ class SmsService {
   void dispose() => _retry?.cancel();
 
   /// Logs and sends one message. Never throws; failures are logged and retried.
-  Future<int> send(String phone, String body, {int? userId, String? relatedRef, String? command}) async {
+  /// [logBody] replaces [body] in the message log, to hide a one-time code.
+  /// Password reset codes ([resetCommand]) are never retried: the log holds
+  /// only the hidden text, and the resident can ask for a new code.
+  Future<int> send(String phone, String body,
+      {int? userId, String? relatedRef, String? command, String? logBody}) async {
     final row = await db.one('''
       INSERT INTO sms_messages(direction, channel, phone_number, user_id, body, command, status, related_ref)
       VALUES ('outbound', @ch, @p, @u, @b, @cmd, 'queued', @ref) RETURNING id''', params: {
-      'ch': gateway.channel, 'p': phone, 'u': userId, 'b': body, 'cmd': command, 'ref': relatedRef,
+      'ch': gateway.channel, 'p': phone, 'u': userId, 'b': logBody ?? body, 'cmd': command, 'ref': relatedRef,
     });
     final id = row!['id'] as int;
     await _deliver(id, phone, body);
@@ -143,6 +153,7 @@ class SmsService {
     final rows = await db.query('''
       SELECT id, phone_number, body FROM sms_messages
       WHERE direction = 'outbound' AND status = 'failed' AND attempts < 3
+        AND command IS DISTINCT FROM '$resetCommand'
       ORDER BY id LIMIT 50''');
     for (final r in rows) {
       await _deliver(r['id'] as int, r['phone_number'] as String, r['body'] as String);

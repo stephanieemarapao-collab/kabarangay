@@ -15,6 +15,7 @@ import 'features/concerns_routes.dart';
 import 'features/documents_routes.dart';
 import 'features/templates_routes.dart';
 import 'features/notifications_routes.dart';
+import 'features/password_reset_routes.dart';
 import 'features/sms_routes.dart';
 import 'sms/sms.dart';
 import 'http/api.dart';
@@ -50,6 +51,7 @@ Handler buildHandler(AppConfig config, Pool<void>? pool,
     final texts = sms ?? SmsService(db, gatewayFor(config));
     router
       ..mount('/api/auth/me/phone', phoneVerificationRoutes(db, texts).call)
+      ..mount('/api/auth/password-reset', passwordResetRoutes(db, texts).call)
       ..mount('/api/sms', smsWebhookRoutes(texts, config.smsWebhookToken).call)
       ..mount('/api/admin/sms', adminSmsRoutes(db, texts).call)
       ..mount('/api/auth', authRoutes(db).call)
