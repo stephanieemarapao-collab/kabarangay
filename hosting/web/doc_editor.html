@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<!--
+  KaBarangay document editor. Shown in a frame inside the admin screens to
+  edit document templates and prepared documents as real pages, preview
+  them and print them. Word (.docx) files are converted with docx-preview
+  (vendor/, Apache-2.0) so their formatting is kept as much as possible.
+  The app drives it through window.kbInit / kbGetHtml / kbImportDocx / kbPrint.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document editor</title>
+<style id="kb-ui">
+  :root{--teal:#0FA99A;--teal7:#0B8A7E;--text:#10243E;--muted:#64748B;--border:#D5DDE7}
+  html,body{margin:0;height:100%}
+  body{display:flex;flex-direction:column;background:#dfe3e8;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--text)}
+  #toolbar{flex:none;display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:6px 8px;background:#fff;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
+  #toolbar .grp{display:flex;gap:2px;align-items:center;padding-right:6px;margin-right:2px;border-right:1px solid #e5eaf0}
+  #toolbar .grp:last-child{border-right:none}
+  #toolbar button,#toolbar select{height:30px;border:1px solid transparent;background:transparent;border-radius:6px;color:var(--text);font-size:13px;cursor:pointer}
+  #toolbar button{min-width:30px;padding:0 6px;font-weight:600}
+  #toolbar button:hover{background:#e7f7f5;border-color:#b9e6e0}
+  #toolbar select{border-color:var(--border);background:#fff;padding:0 4px;max-width:150px}
+  #toolbar input[type=color]{width:30px;height:28px;border:1px solid var(--border);border-radius:6px;padding:1px;background:#fff;cursor:pointer}
+  #toolbar .field{background:#e7f7f5;border-color:#9fd8d1;color:var(--teal7)}
+  #toolbar label{font-size:11px;color:var(--muted);margin-right:2px}
+  #desk{flex:1;overflow:auto}
+  #doc{outline:none;transform-origin:top left}
+  #doc:empty::before{content:"Upload a Word (.docx) file or start typing.";display:block;padding:40px;color:var(--muted);text-align:center}
+  /* Word keeps the height of an empty paragraph (blank spacer lines). */
+  .docx-wrapper p:empty::before{content:"\200b"}
+  body.readonly #toolbar{display:none}
+  /* Fields: data filled in when a request's document is prepared. */
+  .kb-field{background:#d9f2ef;color:#0b6b62;border-radius:3px;padding:0 3px;box-shadow:inset 0 0 0 1px #9fd8d1;white-space:nowrap;cursor:default}
+  .kb-page-break{border-top:1px dashed #94a3b8;margin:10px 0;height:0}
+  .kb-page-break::after{content:"Page break";display:block;font:11px system-ui,sans-serif;color:#94a3b8;text-align:center}
+  @media print{
+    #toolbar{display:none!important}
+    html,body{height:auto;display:block;background:#fff!important}
+    #desk{overflow:visible}
+    #doc{zoom:1!important}
+    .docx-wrapper,.kb-wrapper{background:none!important;padding:0!important;display:block!important;gap:0!important}
+    .docx-wrapper>section,.kb-wrapper>section{box-shadow:none!important;margin:0 auto!important;
+      min-height:calc(var(--kb-page-h,11in) - 2px)!important;break-after:page;
+      -webkit-box-decoration-break:clone;box-decoration-break:clone}
+    .docx-wrapper>section:last-child,.kb-wrapper>section:last-child{break-after:auto}
+    /* A template printed on its own gives blank lines to fill in by hand. */
+    .kb-field{color:transparent!important;background:none!important;box-shadow:none!important;border-bottom:1px solid #000;border-radius:0}
+    .kb-page-break{border:none;margin:0;break-after:page}
+    .kb-page-break::after{content:none}
+  }
+</style>
+<style id="kb-page"></style>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/docx-preview.min.js"></script>
+</head>
+<body>
+<div id="toolbar" role="toolbar" aria-label="Formatting">
+  <div class="grp">
+    <button data-cmd="undo" title="Undo (Ctrl+Z)">↶</button>
+    <button data-cmd="redo" title="Redo (Ctrl+Y)">↷</button>
+  </div>
+  <div class="grp">
+    <select id="block" title="Paragraph style">
+      <option value="">Style</option>
+      <option value="p">Normal text</option>
+      <option value="h1">Heading 1</option>
+      <option value="h2">Heading 2</option>
+      <option value="h3">Heading 3</option>
+    </select>
+    <select id="font" title="Font">
+      <option value="">Font</option>
+      <option>Times New Roman</option><option>Arial</option><option>Calibri</option>
+      <option>Cambria</option><option>Georgia</option><option>Verdana</option>
+      <option>Tahoma</option><option>Courier New</option>
+    </select>
+    <select id="size" title="Font size">
+      <option value="">Size</option>
+      <option>8</option><option>9</option><option>10</option><option>11</option><option>12</option>
+      <option>14</option><option>16</option><option>18</option><option>20</option><option>24</option>
+      <option>28</option><option>32</option><option>36</option>
+    </select>
+  </div>
+  <div class="grp">
+    <button data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+    <button data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+    <button data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+    <button data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
+    <input type="color" id="color" title="Text color" value="#000000">
+  </div>
+  <div class="grp">
+    <button data-cmd="justifyLeft" title="Align left">⯇</button>
+    <button data-cmd="justifyCenter" title="Center">≡</button>
+    <button data-cmd="justifyRight" title="Align right">⯈</button>
+    <button data-cmd="justifyFull" title="Justify">☰</button>
+  </div>
+  <div class="grp">
+    <label for="lh">Line</label>
+    <select id="lh" title="Line spacing">
+      <option value="">—</option><option value="1">1.0</option><option value="1.15">1.15</option>
+      <option value="1.5">1.5</option><option value="2">2.0</option><option value="2.5">2.5</option>
+    </select>
+    <label for="ps">Space after</label>
+    <select id="ps" title="Space after paragraph">
+      <option value="">—</option><option value="0">0 pt</option><option value="6pt">6 pt</option>
+      <option value="12pt">12 pt</option><option value="18pt">18 pt</option><option value="24pt">24 pt</option>
+    </select>
+  </div>
+  <div class="grp">
+    <button data-cmd="insertUnorderedList" title="Bulleted list">•≡</button>
+    <button data-cmd="insertOrderedList" title="Numbered list">1≡</button>
+    <button data-cmd="outdent" title="Decrease indent">⇤</button>
+    <button data-cmd="indent" title="Increase indent">⇥</button>
+  </div>
+  <div class="grp">
+    <select id="field" class="field" title="Insert a field filled in from each request">
+      <option value="">+ Insert field</option>
+    </select>
+    <button id="sig" title="Insert a signature section">✍ Signature</button>
+    <button id="pb" title="Insert a page break">⤓ Page break</button>
+    <button data-cmd="removeFormat" title="Clear formatting">⌫ Format</button>
+  </div>
+</div>
+<div id="desk"><div id="styles" hidden></div><div id="doc" spellcheck="true"></div></div>
+
+<script>
+(function () {
+  'use strict';
+  var doc = document.getElementById('doc');
+  var styles = document.getElementById('styles');
+  var desk = document.getElementById('desk');
+  var state = { mode: 'document', fields: [], readOnly: false };
+  var savedRange = null;
+
+  function changed() {
+    if (typeof window.kbOnChange === 'function') { try { window.kbOnChange(); } catch (e) {} }
+  }
+
+  // ---- Safety: strip anything that could run code -------------------------
+  var BAD = 'script,iframe,object,embed,frame,frameset,applet,noscript,template,form,input,button,textarea,select,base,meta,link';
+  function sanitize(root) {
+    root.querySelectorAll(BAD).forEach(function (n) { n.remove(); });
+    root.querySelectorAll('*').forEach(function (el) {
+      for (var i = el.attributes.length - 1; i >= 0; i--) {
+        var a = el.attributes[i], v = (a.value || '').trim().toLowerCase();
+        if (/^on/i.test(a.name)) el.removeAttribute(a.name);
+        else if (/^(href|src|xlink:href|action|formaction)$/i.test(a.name) && /^(javascript|vbscript):/.test(v)) el.removeAttribute(a.name);
+      }
+      if (el.tagName === 'STYLE') el.textContent = el.textContent.replace(/@import[^;]*;?/gi, '');
+    });
+  }
+
+  // ---- Page size and fit-to-width ----------------------------------------
+  function firstPage() { return doc.querySelector('.docx-wrapper > section, .kb-wrapper > section, section'); }
+  function updatePage() {
+    var p = firstPage(), w = 8.5, h = 11;
+    if (p) {
+      doc.style.zoom = 1;
+      var cs = getComputedStyle(p);
+      var pw = parseFloat(cs.width), ph = parseFloat(cs.minHeight);
+      if (pw > 100) w = pw / 96;
+      if (ph > 100) h = ph / 96;
+    }
+    document.getElementById('kb-page').textContent =
+      '@page{size:' + w.toFixed(3) + 'in ' + h.toFixed(3) + 'in;margin:0}' +
+      ':root{--kb-page-h:' + h.toFixed(3) + 'in}';
+    fit();
+  }
+  function fit() {
+    var p = firstPage();
+    doc.style.zoom = 1;
+    if (!p) return;
+    var need = p.offsetWidth + 48;
+    var z = Math.min(1, (desk.clientWidth - 8) / need);
+    doc.style.zoom = z > 0.2 ? z : 0.2;
+  }
+  window.addEventListener('resize', fit);
+  window.addEventListener('beforeprint', function () { doc.style.zoom = 1; });
+  window.addEventListener('afterprint', fit);
+
+  // ---- Load / save -------------------------------------------------------
+  function load(html) {
+    var parsed = new DOMParser().parseFromString('<!DOCTYPE html><html><body>' + (html || '') + '</body></html>', 'text/html');
+    sanitize(parsed.body);
+    styles.innerHTML = '';
+    parsed.querySelectorAll('style').forEach(function (s) { styles.appendChild(document.adoptNode(s)); });
+    doc.innerHTML = parsed.body.innerHTML;
+    doc.querySelectorAll('.kb-field').forEach(function (f) { f.setAttribute('contenteditable', 'false'); });
+    doc.setAttribute('contenteditable', state.readOnly ? 'false' : 'true');
+    savedRange = null;
+    // Images may change the layout once loaded.
+    doc.querySelectorAll('img').forEach(function (i) { if (!i.complete) i.addEventListener('load', updatePage); });
+    updatePage();
+    desk.scrollTop = 0;
+  }
+
+  function getHtml() {
+    var css = '';
+    styles.querySelectorAll('style').forEach(function (s) { css += s.outerHTML; });
+    var clone = doc.cloneNode(true);
+    sanitize(clone);
+    return css + clone.innerHTML;
+  }
+
+  // ---- Word import -------------------------------------------------------
+  function norm(s) { return String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function chip(f) {
+    var s = document.createElement('span');
+    s.className = 'kb-field';
+    s.setAttribute('data-kb-field', f.key);
+    s.setAttribute('contenteditable', 'false');
+    s.textContent = f.label;
+    return s;
+  }
+  // Turns {{Resident Name}} typed in the Word file into fields, even when Word
+  // split the text into several runs.
+  function convertPlaceholders(root) {
+    var byName = {};
+    state.fields.forEach(function (f) { byName[norm(f.key)] = f; byName[norm(f.label)] = f; });
+    var sel = 'p,li,h1,h2,h3,h4,h5,h6,td,th';
+    root.querySelectorAll(sel).forEach(function (block) {
+      if (block.querySelector(sel) || block.textContent.indexOf('{{') < 0) return;
+      var nodes = [], text = '', w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), n;
+      while ((n = w.nextNode())) { nodes.push({ node: n, start: text.length }); text += n.nodeValue; }
+      function at(pos) {
+        for (var i = nodes.length - 1; i >= 0; i--) if (pos >= nodes[i].start) return { node: nodes[i].node, offset: pos - nodes[i].start };
+        return null;
+      }
+      var re = /\{\{\s*([^{}]{1,60}?)\s*\}\}/g, m, found = [];
+      while ((m = re.exec(text))) found.push({ start: m.index, end: m.index + m[0].length, name: m[1] });
+      for (var k = found.length - 1; k >= 0; k--) {
+        var f = byName[norm(found[k].name)];
+        if (!f) continue;
+        var a = at(found[k].start), b = at(found[k].end - 1);
+        if (!a || !b) continue;
+        var r = document.createRange();
+        r.setStart(a.node, a.offset);
+        r.setEnd(b.node, b.offset + 1);
+        r.deleteContents();
+        r.insertNode(chip(f));
+      }
+    });
+  }
+
+  async function importDocx(b64) {
+    try {
+      if (typeof docx === 'undefined') throw new Error('The Word converter did not load. Check your connection and reload the page.');
+      var bin = atob(b64), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var body = document.createElement('div'), st = document.createElement('div');
+      await docx.renderAsync(new Blob([bytes]), body, st, {
+        className: 'docx', inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true,
+        useBase64URL: true, renderHeaders: true, renderFooters: true, renderFootnotes: true,
+        renderEndnotes: true, renderComments: false, renderChanges: false, experimental: false
+      });
+      convertPlaceholders(body);
+      load(st.innerHTML + body.innerHTML);
+      changed();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+
+  // ---- Toolbar -----------------------------------------------------------
+  document.addEventListener('selectionchange', function () {
+    var s = window.getSelection();
+    if (s.rangeCount && doc.contains(s.getRangeAt(0).commonAncestorContainer)) savedRange = s.getRangeAt(0).cloneRange();
+  });
+  function restore() {
+    doc.focus({ preventScroll: true });
+    if (savedRange) { var s = window.getSelection(); s.removeAllRanges(); s.addRange(savedRange); }
+  }
+  function exec(cmd, val) {
+    restore();
+    document.execCommand('styleWithCSS', false, cmd !== 'fontSize');
+    document.execCommand(cmd, false, val == null ? null : val);
+    changed();
+  }
+  document.querySelectorAll('#toolbar button[data-cmd]').forEach(function (b) {
+    b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    b.addEventListener('click', function () { exec(b.getAttribute('data-cmd')); });
+  });
+  ['sig', 'pb'].forEach(function (id) {
+    document.getElementById(id).addEventListener('mousedown', function (e) { e.preventDefault(); });
+  });
+  function onSelect(id, fn) {
+    var el = document.getElementById(id);
+    el.addEventListener('change', function () { if (el.value !== '') fn(el.value); el.value = ''; });
+  }
+  onSelect('block', function (v) { exec('formatBlock', '<' + v + '>'); });
+  onSelect('font', function (v) { exec('fontName', v); });
+  onSelect('size', function (v) {
+    exec('fontSize', '7');
+    doc.querySelectorAll('font[size="7"]').forEach(function (f) {
+      var s = document.createElement('span');
+      s.style.fontSize = v + 'pt';
+      while (f.firstChild) s.appendChild(f.firstChild);
+      f.replaceWith(s);
+    });
+    changed();
+  });
+  document.getElementById('color').addEventListener('input', function (e) { exec('foreColor', e.target.value); });
+
+  function selectedBlocks() {
+    if (!savedRange) return [];
+    var list = Array.prototype.filter.call(doc.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li'), function (el) {
+      return savedRange.intersectsNode(el);
+    });
+    if (!list.length) {
+      var n = savedRange.startContainer;
+      var el = n.nodeType === 1 ? n : n.parentElement;
+      var b = el && el.closest('p,h1,h2,h3,h4,h5,h6,li,div,td');
+      if (b && doc.contains(b) && b !== doc) list = [b];
+    }
+    return list;
+  }
+  onSelect('lh', function (v) { selectedBlocks().forEach(function (b) { b.style.lineHeight = v; }); changed(); });
+  onSelect('ps', function (v) { selectedBlocks().forEach(function (b) { b.style.marginBottom = v; }); changed(); });
+
+  onSelect('field', function (key) {
+    var f = state.fields.filter(function (x) { return x.key === key; })[0];
+    if (!f) return;
+    exec('insertHTML', chip(f).outerHTML + '&nbsp;');
+  });
+  document.getElementById('sig').addEventListener('click', function () {
+    var pb = state.fields.filter(function (x) { return x.key === 'punongBarangay'; })[0];
+    var name = state.mode === 'template' && pb ? chip(pb).outerHTML : 'NAME OF SIGNATORY';
+    exec('insertHTML',
+      '<div class="kb-signature-block" style="margin-top:28pt;text-align:right">' +
+      '<div style="display:inline-block;text-align:center;min-width:2.6in">' +
+      '<div style="height:30pt;border-bottom:1px solid #000"></div>' +
+      '<div style="font-weight:bold;text-transform:uppercase">' + name + '</div>' +
+      '<div>Punong Barangay</div></div></div><p><br></p>');
+  });
+  document.getElementById('pb').addEventListener('click', function () {
+    exec('insertHTML', '<div class="kb-page-break" contenteditable="false"></div><p><br></p>');
+  });
+
+  doc.addEventListener('input', changed);
+
+  // ---- API for the app ---------------------------------------------------
+  window.kbInit = function (opts) {
+    opts = opts || {};
+    state.mode = opts.mode || 'document';
+    state.readOnly = !!opts.readOnly;
+    state.fields = Array.isArray(opts.fields) ? opts.fields : [];
+    document.body.classList.toggle('readonly', state.readOnly);
+    var sel = document.getElementById('field');
+    sel.style.display = state.mode === 'template' && state.fields.length ? '' : 'none';
+    sel.length = 1;
+    state.fields.forEach(function (f) { var o = document.createElement('option'); o.value = f.key; o.textContent = f.label; sel.appendChild(o); });
+    load(opts.html || '');
+  };
+  window.kbGetHtml = getHtml;
+  window.kbImportDocx = importDocx;
+  window.kbPrint = function () { doc.style.zoom = 1; window.focus(); window.print(); };
+  window.kbReady = true;
+  if (typeof window.kbOnReady === 'function') window.kbOnReady();
+})();
+</script>
+</body>
+</html>
